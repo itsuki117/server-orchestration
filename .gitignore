@@ -1,0 +1,7 @@
+# PlatformIO
+.pio/
+.vscode/
+# 秘密情報
+esp32/**/include/secrets.h
+.env
+*.key.json
