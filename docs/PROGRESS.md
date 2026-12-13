@@ -10,7 +10,7 @@
 |---|---|---|
 | 1 | サーバー側 WoL 設定 | ✅ |
 | 2 | ESP32 → WoL 送信テスト | ✅ 2026-12-13 実機で起動確認 |
-| 3 | サーバー側: Minecraft 自動起動 (systemd) | ⬜ |
+| 3 | サーバー側: Minecraft 自動起動 (systemd) | 🔄 サーバー移設・手動起動・外部公開まで完了（2026-12-13）。systemd 化は未実施 |
 | 4 | Cloud Run API + Firestore | ✅ 2026-12-13 デプロイ済み（home-server-517607 / asia-northeast1） |
 | 5 | ESP32 本番ファームウェア（ポーリング → WoL → 状態報告） | 🔄 本番 API に向けて書き込み済み・通しテストで WoL 送信を確認。A3/A5/A7 は未実施 |
 | 6 | Forge MOD（起動リクエスト・状態表示） | 🔄 設計済み（[mod-design.md](mod-design.md)）、実装待ち |
@@ -23,6 +23,14 @@
 - [x] BIOS / NIC で WoL 有効化（Ubuntu, enp2s0, 192.168.11.5）
 - [x] スマホアプリから WoL 起動確認
 
+#### サーバー本体の整備（2026-12-13、本人作業・本人報告）
+Ubuntu 24.04（ホスト名 looz117）。
+- 起動の遅さの原因: 故障した SSD（PALIT PH120。`ata3 hardreset failed` / I/O error）への接続待ちが毎回発生していた。外したら OS 起動時の黒画面が大幅に短縮
+- OS 本体は HDD（TOSHIBA 1TB）上の LVM だったため、新しい SSD（ADATA SX900 120GB）へ `pvmove` で移行（`ubuntu-vg/ubuntu-lv` 100G、使用 31G）。HDD の `sdb3` は VG から外した
+  - `/boot` は HDD（`sdb2`）に残っており、起動も HDD から（レガシー BIOS）なので HDD は外せない
+- `/etc/fstab` の `/mnt/media`（つながっていない NTFS ディスク）で 90 秒待っていたため、その行をコメントアウト（元は `/etc/fstab.bak`）
+- 結果: kernel 2.3s、`graphical.target` 8.8s（以前は kernel 17s + userspace 1m33s）
+
 ### 2. ESP32 → WoL 送信テスト ✅
 - [x] テスト用ファームウェア作成 (`esp32/wol-test`) — WoL 送信 / TCP 22 による起動確認 / シリアル & BOOT ボタン操作
 - [x] ビルド確認（ESP32 Arduino core でコンパイル OK、警告なし）
@@ -32,12 +40,19 @@
 - 実施したテストは下の「テスト記録」のとおり。T1〜T3・T5・T6 は未実施（手順: [esp32-wol-test.md](esp32-wol-test.md)）
 - メモ: 最初の Wi-Fi タイムアウトは、`secrets.h` 編集後に再書き込みしていなかったのが原因。再書き込みで解消
 
-### 3. Minecraft 自動起動 ⬜
-- [ ] Forge サーバーを systemd ユニット化（起動時に自動起動、`Restart=on-failure`）
+### 3. Minecraft 自動起動 🔄
+- [x] DeceasedCraft サーバーをサーバー機へ移設（2026-12-13、本人）
+  - メイン PC の GDLauncher のサーバーフォルダを tar + scp で `/home/minecraft/deceasedcraft` へ（所有者 `minecraft`、Forge 47.4.0、Java 21、ワールド込み）
+  - `user_jvm_args.txt` を `-Xms2G -Xmx5G` に変更（サーバーの RAM が 7.5GB のため。元は 8G）
+- [x] 手動起動の確認: `sudo -u minecraft ./run.sh nogui` で約 107 秒でロード完了（本人）
+- [x] ufw で 25565/tcp を許可。LAN 内から接続 OK（本人）
+- [x] 外部公開: ルーター（TP-Link）で外部の別ポート → 192.168.11.5:25565 を転送。ESP32 / Cloud Run が 25565 を見るので `server-port` は 25565 のまま。友人全員が外から接続できた（本人）
+  - 1 人が registry 同期エラーで弾かれたが、クライアント再起動で解消。原因は不明
+- [ ] Forge サーバーを systemd ユニット化（起動時に自動起動、`Restart=on-failure`。docker を待たずに並行して起動する）— 次の作業
 - [ ] 起動完了判定の方法を決める（25565 の疎通 or ログ監視）
 - [ ] 静的 IP / DHCP 予約の確認（192.168.11.5 固定）
 
-### 4. Cloud Run API + Firestore 🔄
+### 4. Cloud Run API + Firestore ✅
 - [x] API 実装（`cloud-run/`、Node 22 + Express + Firestore）— 仕様: [cloud-run/README.md](../cloud-run/README.md)
   - クライアント MOD: `GET /v1/status`, `POST /v1/start`（共有の合言葉）
   - ESP32: `GET /v1/device/poll?host=&mc=`（デバイストークン）
@@ -92,7 +107,7 @@
 | T1 | 起動中 `s` → UP | | 未実施 | |
 | T2 | 停止中 `s` → DOWN | | 未実施 | |
 | T3 | tcpdump でパケット到達確認 | | 未実施 | |
-| T4 | 停止状態から `a` で起動 | 2026-12-13 | ✅ 起動 OK（起動待ちは 180 秒でタイムアウト） | ESP32 が Wi-Fi 接続 → 起動待ちをする操作（`a` または BOOT ボタン）で WoL 送信 → 電源オフのサーバー（192.168.11.5 / 70:85:C2:70:27:5A）が起動。モニタは `[wake] ... 177s` → `[wake] FAILED: timeout`（当時の上限 180 秒）。起動にかかる時間は体感で約 5 分、その後 SSH（22）が開いてログインもできた。タイムアウトの原因は起動が 180 秒より遅いこと（遅い理由は本人談: 機器が古い、過去のジョブが残っている）。→ ESP32 テストファームの待ち上限と Cloud Run の起動タイムアウトを 10 分（600 秒）に延長。600 秒での再テストは未実施 |
+| T4 | 停止状態から `a` で起動 | 2026-12-13 | ✅ 起動 OK（起動待ちは 180 秒でタイムアウト） | （追記: 起動が遅かった主な原因は故障 SSD の接続待ちと fstab の 90 秒待ち。同日に対処済み → [サーバー本体の整備](#サーバー本体の整備2026-12-13本人作業本人報告)）ESP32 が Wi-Fi 接続 → 起動待ちをする操作（`a` または BOOT ボタン）で WoL 送信 → 電源オフのサーバー（192.168.11.5 / 70:85:C2:70:27:5A）が起動。モニタは `[wake] ... 177s` → `[wake] FAILED: timeout`（当時の上限 180 秒）。起動にかかる時間は体感で約 5 分、その後 SSH（22）が開いてログインもできた。タイムアウトの原因は起動が 180 秒より遅いこと（遅い理由は本人談: 機器が古い、過去のジョブが残っている）。→ ESP32 テストファームの待ち上限と Cloud Run の起動タイムアウトを 10 分（600 秒）に延長。600 秒での再テストは未実施 |
 | T5 | サスペンドから復帰 | | 未実施 | |
 | T6 | 電源断後から起動 | | 未実施 | |
 
@@ -137,3 +152,4 @@
 - 2026-12-13: ESP32 本番ファームウェア（`esp32/agent`）とローカル試験環境（`npm run dev` / `npm run client`）を作成
 - 2026-12-13: `esp32/agent` を実機に書き込み、ローカル API で A1・A4・A6 を確認（A2・A3・A5・A7 は本人実施待ち）
 - 2026-12-13: 本人が GCP にデプロイ（Firestore / Secret Manager / サービスアカウント / Cloud Run）、フェーズ 4 完了。ESP32 を本番 API に向け、通しテスト E1 で起動要求 → WoL 送信を確認
+- 2026-12-13: 本人がサーバーの起動を高速化（故障 SSD の取り外し、OS を新 SSD へ移行、fstab の修正）。DeceasedCraft サーバーを移設し、手動起動・LAN / 外部からの接続を確認。systemd 化は未実施
