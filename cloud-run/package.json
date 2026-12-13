@@ -5,11 +5,14 @@
   "type": "module",
   "description": "Cloud Run API: Forge MOD / ESP32 / home server state coordination via Firestore",
   "main": "src/index.js",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node src/index.js",
-    "dev": "STORE=memory CLIENT_SECRET=dev-client DEVICE_TOKEN=dev-device SERVER_TOKEN=dev-server node src/index.js",
-    "test": "node --test \"test/**/*.test.js\""
+    "dev": "node src/dev.js",
+    "test": "node --test \"test/**/*.test.js\"",
+    "client": "node scripts/dev-client.js"
   },
   "dependencies": {
     "@google-cloud/firestore": "^7.11.0",

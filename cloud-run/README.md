@@ -7,8 +7,12 @@ Forge MOD（クライアント / サーバー）と ESP32 の間で、自宅サ�
 ```bash
 npm install
 npm test          # 状態遷移・HTTP・Firestore ラッパーのテスト
-npm run dev       # メモリストアで :8080 起動（合言葉は dev-client / dev-device / dev-server）
+npm run dev       # メモリストアで :8080 起動（合言葉は dev-client / dev-device / dev-server）。Windows でも可
+npm run client -- status                  # 状態取得（クライアント MOD の代わり）
+npm run client -- start Steve             # 起動要求
+npm run client -- report running Steve    # サーバー MOD の代わりに状態報告
 ```
+ESP32 をローカル API に向けて試験する手順は [docs/esp32-agent.md](../docs/esp32-agent.md)。
 
 ## 認証
 

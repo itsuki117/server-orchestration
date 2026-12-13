@@ -36,7 +36,7 @@ function parseUpDown(v) {
   return null;
 }
 
-export function createApp({ store, secrets, now = () => Date.now(), logger = console }) {
+export function createApp({ store, secrets, now = () => Date.now(), logger = console, logPolls = false }) {
   for (const k of ['client', 'server', 'device']) {
     if (!secrets?.[k]) throw new Error(`missing secret: ${k}`);
   }
@@ -93,7 +93,11 @@ export function createApp({ store, secrets, now = () => Date.now(), logger = con
         const r = devicePoll(doc, { hostUp, mcUp }, t);
         return { ...r, persist: shouldPersist(doc, r.doc, t) };
       });
-      if (result.command !== 'none') logger.info?.(`device command: ${result.command}`);
+      if (logPolls) {
+        logger.info?.(`device poll host=${req.query.host} mc=${req.query.mc} -> command=${result.command} state=${result.doc.state}`);
+      } else if (result.command !== 'none') {
+        logger.info?.(`device command: ${result.command}`);
+      }
       res.json({ command: result.command, state: result.doc.state });
     }),
   );

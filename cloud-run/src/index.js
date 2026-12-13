@@ -8,6 +8,7 @@ const store =
 const app = createApp({
   store,
   secrets: { client: env.CLIENT_SECRET, server: env.SERVER_TOKEN, device: env.DEVICE_TOKEN },
+  logPolls: env.LOG_POLLS === '1',
 });
 
 const port = Number(env.PORT) || 8080;

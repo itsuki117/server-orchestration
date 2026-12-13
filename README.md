@@ -23,6 +23,7 @@
 
 | パス | 内容 |
 |---|---|
+| `esp32/agent/` | ESP32 本番ファームウェア（Cloud Run ポーリング → WoL）— [docs/esp32-agent.md](docs/esp32-agent.md) |
 | `esp32/wol-test/` | ESP32 からの WoL 送信テスト用ファームウェア (PlatformIO) |
 | `cloud-run/` | Cloud Run API（Node.js + Firestore） |
 | `docs/` | 設計・進捗・手順書（MOD 設計: `docs/mod-design.md`） |
