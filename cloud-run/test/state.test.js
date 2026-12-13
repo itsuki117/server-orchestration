@@ -55,6 +55,16 @@ test('requested times out when device never polls', () => {
   assert.equal(requestStart(doc, {}, T0 + TIMING.REQUEST_TIMEOUT_MS + 1).accepted, true);
 });
 
+test('slow boot (~5 min) stays waking and is not timed out', () => {
+  assert.ok(TIMING.WAKE_TIMEOUT_MS >= 10 * 60_000, 'real hardware needs ~5 min to boot');
+  let { doc } = requestStart(initialDoc(), {}, T0);
+  ({ doc } = devicePoll(doc, down, T0 + 1000));
+  ({ doc } = devicePoll(doc, down, T0 + 1000 + 6 * 60_000));
+  assert.equal(doc.state, 'waking');
+  ({ doc } = devicePoll(doc, hostOnly, T0 + 1000 + 6 * 60_000 + 10_000));
+  assert.equal(doc.state, 'starting');
+});
+
 test('waking times out when host never comes up', () => {
   let { doc } = requestStart(initialDoc(), {}, T0);
   ({ doc } = devicePoll(doc, down, T0 + 1000));

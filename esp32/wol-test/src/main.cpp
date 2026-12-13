@@ -19,7 +19,7 @@
 #endif
 
 static constexpr int BOOT_BUTTON_PIN = 0;
-static constexpr uint32_t WAKE_TIMEOUT_MS = 180000;  // 起動待ちの上限
+static constexpr uint32_t WAKE_TIMEOUT_MS = 600000;  // 起動待ちの上限（実機は約 5 分かかるため 10 分）
 static constexpr uint32_t POLL_INTERVAL_MS = 3000;
 static constexpr int PACKET_REPEAT = 3;              // 取りこぼし対策で複数回送る
 

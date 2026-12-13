@@ -14,7 +14,7 @@ export const STATES = ['stopped', 'requested', 'waking', 'starting', 'running', 
 
 export const TIMING = {
   REQUEST_TIMEOUT_MS: 2 * 60_000, // requested のまま ESP32 が来ない → device_unreachable
-  WAKE_TIMEOUT_MS: 5 * 60_000, // WoL 送信後ホストが起動しない
+  WAKE_TIMEOUT_MS: 10 * 60_000, // WoL 送信後ホストが起動しない（実機は電源投入から SSH 可能まで約 5 分。余裕を見て 10 分）
   WOL_RESEND_MS: 30_000, // waking 中の WoL 再送間隔
   START_TIMEOUT_MS: 15 * 60_000, // ホスト起動後 MC が起動しない（重い modpack なので長め）
   HOST_DOWN_GRACE_MS: 90_000, // ホスト DOWN がこの時間続いたら stopped とみなす

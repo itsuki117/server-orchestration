@@ -46,7 +46,7 @@ body: `{ "state": "starting|running|stopping|stopped", "players": ["Steve"], "ma
 ```
 stopped --start--> requested --poll(wake)--> waking --host up--> starting --report running / mc up--> running
    ^                   |                        |                    |                                  |
-   |  2分 ESP32 来ない --+       5分起動しない ----+     15分 MC 起動せず --+            report stopping        v
+   |  2分 ESP32 来ない --+      10分起動しない ----+     15分 MC 起動せず --+            report stopping        v
    +-------------------------------------- host down 90秒 / report stopped ---------------------- stopping
 ```
 - waking 中は 30 秒ごとに WoL を再送

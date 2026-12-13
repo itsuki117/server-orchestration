@@ -52,4 +52,4 @@ pio device monitor        # 115200bps
   - シャットダウン後に WoL が無効化されていないか: `sudo ethtool enp2s0 | grep Wake-on` が `g` であること（再起動で `d` に戻る場合は永続化設定を確認）
 - **起動はしたが SUCCESS にならない**
   - TCP 22 が開いていない（sshd 未起動 / ufw）。`HEALTHCHECK_PORT` を変更するか `sudo ufw allow from 192.168.11.0/24 to any port 22`
-  - 起動に 180 秒以上かかる場合は `WAKE_TIMEOUT_MS` を延ばす
+  - 起動待ちの上限は 600 秒（`WAKE_TIMEOUT_MS`）。実機は電源投入から SSH 可能まで約 5 分かかる。さらに遅い場合は延ばす
