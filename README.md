@@ -24,4 +24,5 @@
 | パス | 内容 |
 |---|---|
 | `esp32/wol-test/` | ESP32 からの WoL 送信テスト用ファームウェア (PlatformIO) |
-| `docs/` | 設計・進捗・手順書 |
+| `cloud-run/` | Cloud Run API（Node.js + Firestore） |
+| `docs/` | 設計・進捗・手順書（MOD 設計: `docs/mod-design.md`） |

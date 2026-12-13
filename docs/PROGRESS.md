@@ -11,9 +11,9 @@
 | 1 | サーバー側 WoL 設定 | ✅ |
 | 2 | ESP32 → WoL 送信テスト | ✅ 2026-12-13 実機で起動確認 |
 | 3 | サーバー側: Minecraft 自動起動 (systemd) | ⬜ |
-| 4 | Cloud Run API + Firestore | ⬜ |
+| 4 | Cloud Run API + Firestore | 🔄 API 実装・テスト済み、デプロイ待ち（要確認） |
 | 5 | ESP32 本番ファームウェア（ポーリング → WoL → 状態報告） | ⬜ |
-| 6 | Forge MOD（起動リクエスト・状態表示） | ⬜ |
+| 6 | Forge MOD（起動リクエスト・状態表示） | 🔄 設計済み（[mod-design.md](mod-design.md)）、実装待ち |
 | 7 | 自動停止（無人時シャットダウン）・状態報告 | ⬜ |
 | 8 | 結合テスト・運用 | ⬜ |
 
@@ -37,27 +37,37 @@
 - [ ] 起動完了判定の方法を決める（25565 の疎通 or ログ監視）
 - [ ] 静的 IP / DHCP 予約の確認（192.168.11.5 固定）
 
-### 4. Cloud Run API + Firestore ⬜
-- [ ] GCP プロジェクト・Firestore (Native) 作成
-- [ ] API: `POST /start`, `GET /status`（MOD 用）
-- [ ] API: `GET /device/poll`, `POST /device/report`（ESP32 用、デバイストークン認証）
-- [ ] デプロイ（asia-northeast1, min-instances=0）
+### 4. Cloud Run API + Firestore 🔄
+- [x] API 実装（`cloud-run/`、Node 22 + Express + Firestore）— 仕様: [cloud-run/README.md](../cloud-run/README.md)
+  - クライアント MOD: `GET /v1/status`, `POST /v1/start`（共有の合言葉）
+  - ESP32: `GET /v1/device/poll?host=&mc=`（デバイストークン）
+  - サーバー MOD: `POST /v1/server/report`（サーバートークン。合言葉が漏れても状態を偽装されないよう分離）
+- [x] 状態遷移・タイムアウト・WoL 再送・Firestore 書き込み抑制（無料枠対策）を実装
+- [x] テスト 18 件パス（状態遷移 / HTTP / Firestore ラッパー）、メモリストアでのローカル起動確認
+- [ ] Docker イメージのビルド確認（作業環境に Docker デーモンがなく未実施。Cloud Build でビルドされる）
+- [ ] GCP プロジェクト決定・Firestore (Native) 作成 ← **要確認**
+- [ ] Secret Manager にトークン 3 種登録・サービスアカウント作成 ← **要確認**
+- [ ] デプロイ（asia-northeast1, min-instances=0, max-instances=1）← **要確認**
 
 ### 5. ESP32 本番ファームウェア ⬜
 - [ ] Cloud Run ポーリング（HTTPS）
-- [ ] `requested` 検知 → WoL → 25565 疎通確認 → `running` 報告
+- [ ] `GET /v1/device/poll?host=&mc=` を 10 秒間隔で送る（TCP 22 / 25565 の疎通を添える）→ `command: wake` なら WoL
 - [ ] Wi-Fi 切断時の再接続・ウォッチドッグ
 - [ ] (任意) OTA 更新
 
 ### 6. Forge MOD ⬜
 - [x] MC / modpack バージョン決定: Minecraft 1.20.1 / DeceasedCraft 5.10.16
 - 構成: MOD はクライアントとサーバーの両方に入れる。MOD → Cloud Run の認証は共有の合言葉（[決定事項](#決定事項)）
-- [ ] 起動ボタン（マルチプレイ画面）→ `POST /start`
-- [ ] 状態表示（stopped / waking / running）
+- [x] 設計（[mod-design.md](mod-design.md)）: クライアント UI / ポーリング、サーバー状態報告、無人自動停止、設定項目
+- [ ] Forge MDK 1.20.1 でプロジェクト作成（ビルドは手元 PC。作業環境から Forge maven に接続不可）
+- [ ] クライアント: マルチプレイ画面に起動ボタン・状態表示 → `POST /v1/start`, `GET /v1/status`
+- [ ] サーバー: `POST /v1/server/report`（starting / running / stopping / stopped・プレイヤー一覧）
+- [ ] DeceasedCraft 5.10.16 の modpack に追加して動作確認
 
 ### 7. 自動停止 ⬜
-- [ ] 無人 N 分でサーバー停止 → `poweroff` or `suspend`
-- [ ] 停止を Cloud Run に報告
+- [ ] サーバー MOD: 無人 15 分で予告 → フラグファイル作成 → `server.halt`
+- [ ] systemd `ExecStopPost=+/usr/local/bin/mc-auto-poweroff` でフラグがあれば `poweroff`
+- [ ] 検討: MC だけ手動停止された状態で起動リクエストが来たときの扱い（mod-design.md「既知の制約」）
 
 ### 8. 結合テスト ⬜
 
@@ -86,3 +96,4 @@
 ## 変更履歴
 - 2026-12-13: リポジトリ構成・設計ドキュメント作成、ESP32 WoL テストファームウェア作成
 - 2026-12-13: ESP32 WoL 実機テスト（T4）成功、フェーズ 2 完了。MC / modpack・MOD 構成・MOD 認証方式を決定
+- 2026-12-13: Cloud Run API 実装・テスト（フェーズ 4 デプロイ前まで）、MOD 設計書作成
