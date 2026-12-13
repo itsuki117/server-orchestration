@@ -11,8 +11,8 @@
 | 1 | サーバー側 WoL 設定 | ✅ |
 | 2 | ESP32 → WoL 送信テスト | ✅ 2026-12-13 実機で起動確認 |
 | 3 | サーバー側: Minecraft 自動起動 (systemd) | ⬜ |
-| 4 | Cloud Run API + Firestore | 🔄 API 実装・テスト済み、デプロイ待ち（要確認） |
-| 5 | ESP32 本番ファームウェア（ポーリング → WoL → 状態報告） | 🔄 実機書き込み済み・ローカル API で A1/A4/A6 OK、A2/A3/A5/A7 は本人実施待ち |
+| 4 | Cloud Run API + Firestore | ✅ 2026-12-13 デプロイ済み（home-server-517607 / asia-northeast1） |
+| 5 | ESP32 本番ファームウェア（ポーリング → WoL → 状態報告） | 🔄 本番 API に向けて書き込み済み・通しテストで WoL 送信を確認。A3/A5/A7 は未実施 |
 | 6 | Forge MOD（起動リクエスト・状態表示） | 🔄 設計済み（[mod-design.md](mod-design.md)）、実装待ち |
 | 7 | 自動停止（無人時シャットダウン）・状態報告 | ⬜ |
 | 8 | 結合テスト・運用 | ⬜ |
@@ -46,9 +46,12 @@
 - [x] WoL 後の起動タイムアウトを 5 分 → 10 分に延長（実機の起動に約 5 分かかるため）
 - [x] テスト 19 件パス（状態遷移 / HTTP / Firestore ラッパー）、メモリストアでのローカル起動確認
 - [ ] Docker イメージのビルド確認（作業環境に Docker デーモンがなく未実施。Cloud Build でビルドされる）
-- [ ] GCP プロジェクト決定・Firestore (Native) 作成 ← **要確認**
-- [ ] Secret Manager にトークン 3 種登録・サービスアカウント作成 ← **要確認**
-- [ ] デプロイ（asia-northeast1, min-instances=0, max-instances=1）← **要確認**
+- [x] GCP プロジェクト `home-server-517607`、課金・API 有効化、Firestore `(default)`（ネイティブモード / asia-northeast1）作成（2026-12-13、本人）
+- [x] Secret Manager に鍵 3 つ（`CLIENT_SECRET` / `SERVER_TOKEN` / `DEVICE_TOKEN`）を登録、サービスアカウント `home-server-api` 作成・権限付与（2026-12-13、本人）
+- [x] Cloud Run `home-server-api`（asia-northeast1）へデプロイ（2026-12-13、本人）
+  - 初回は Cloud Build が使う Compute Engine のデフォルトサービスアカウントに `storage.objects.get` がなく失敗。`roles/run.builder` を付けて再デプロイで成功（[README のデプロイ節](../cloud-run/README.md#デプロイ)に追記）
+  - 確認: `GET /v1/status`（合言葉あり）OK、`GET /v1/device/poll` が `command: none` / `state: stopped`（本人）。鍵なしの `/v1/status` は 401（ローカル PC から確認）
+- [ ] 既知の制約: MC 自動起動（フェーズ 3）が未作成のため、起動要求後は `starting` のまま 15 分で `start_timeout` になる見込み
 
 ### 5. ESP32 本番ファームウェア 🔄
 - [x] ファームウェア作成（`esp32/agent/`）— 仕様と試験手順: [esp32-agent.md](esp32-agent.md)
@@ -61,8 +64,8 @@
 - [x] ローカル試験環境: `npm run dev`（Windows 対応・LAN から接続可）、`npm run client -- start|status|report`
 - [x] 実機書き込み（ローカル PC から PlatformIO、CP210x / COM3。ビルド: RAM 14.4% / フラッシュ 70.6%）
 - [ ] 実機でローカル API に対する試験 A1〜A7 — A1・A4・A6 は OK（2026-12-13）、A2・A3・A5・A7 は未実施（本人が実施。手順は下の「本人が行う試験」）
-- メモ: ローカル API（PC 192.168.11.153:8080）へは最初つながらなかった。Windows ファイアウォールが受信を止めていたため。本人が管理者 PowerShell で規則「server-orchestration dev API (8080)」（プライベート / TCP 8080 / 192.168.11.0/24 から）を追加して解消。試験が終わったら `Remove-NetFirewallRule -DisplayName "server-orchestration dev API (8080)"` で削除できる
-- [ ] Cloud Run デプロイ後、`API_BASE_URL`（https）と `DEVICE_TOKEN` を本番値にして再書き込み
+- メモ: ローカル API（PC 192.168.11.153:8080）へは最初つながらなかった。Windows ファイアウォールが受信を止めていたため。本人が管理者 PowerShell で規則「server-orchestration dev API (8080)」（プライベート / TCP 8080 / 192.168.11.0/24 から）を追加して解消。試験後に本人が規則を削除済み
+- [x] Cloud Run デプロイ後、`API_BASE_URL`（https の Cloud Run URL）と `DEVICE_TOKEN` を本番値にして再書き込み（2026-12-13、本人）。起動時に `[state] ? -> stopped`
 - [ ] (任意) OTA 更新
 
 ### 6. Forge MOD ⬜
@@ -99,7 +102,7 @@
 | # | 内容 | 日付 | 結果 | メモ |
 |---|---|---|---|---|
 | A1 | 起動・10 秒ごとのポーリング | 2026-12-13 | ✅ OK | `[wifi] connected ip=192.168.11.203` → `[state] ? -> stopped`。API ログに `device poll host=down mc=down -> command=none state=stopped` が 10 秒ごと。`npm run client -- status` で `deviceOnline: true`（試験時、サーバーは停止中で host=down） |
-| A2 | 起動要求 → WoL → サーバー起動 → starting | | 未実施 | サーバーの起動・停止を伴うため本人が実施 |
+| A2 | 起動要求 → WoL → サーバー起動 → starting | | ローカル API では未実施 | 本番 API での通しテスト E1 で、起動要求 → WoL 送信までを確認 |
 | A3 | 手動報告で running | | 未実施 | A2 の後に本人が実施 |
 | A4 | API 停止 → バックオフ → 復帰 | 2026-12-13 | ✅ OK | API を約 2 分停止。`[api] request failed: connection refused` → `failure #1, retry in 20s` → `#2, retry in 40s` → `#3, retry in 60s`。API 再起動後 `[api] recovered after 3 failures`、`deviceOnline: true` に戻った。LED の点滅は目視未確認 |
 | A5 | Wi-Fi 切断 → 再接続 | | 未実施 | ルーターの操作が必要なため本人が実施 |
@@ -112,6 +115,11 @@
 - **A3**: A2 の後に `npm run client -- report running Steve` → `status` が `running`
 - **A5**: ルーターの Wi-Fi を一時的に切る → LED が速く点滅 → 戻すと自動で再接続。5 分以上切れたままなら ESP32 が再起動してから再接続する
 - **A7**: ESP32 の BOOT ボタンを押す → `[wol] sent (button)`（API が止まっていても動く）
+
+### 本番 Cloud Run 通しテスト
+| # | 内容 | 日付 | 結果 | メモ |
+|---|---|---|---|---|
+| E1 | サーバー停止状態で PC から `POST /v1/start` → ESP32 が WoL → サーバー起動 | 2026-12-13 | ✅ WoL 送信まで確認 / 起動は本人報告 | ESP32 ログ（本人提供）: `[5] [state] ? -> stopped` → `[215] [state] stopped -> waking` → `[wol] sent (api): 6/6 packets ok` が 215, 245, 275, 305, 345, 375 秒（約 30 秒ごとの再送。345 秒の回だけ 40 秒間隔）。サーバーの起動は本人報告。17:21 JST 時点でローカル PC から 192.168.11.5 に ping 応答あり・SSH（22）と 25565 はまだ閉。`starting` / `running` への遷移は未確認 |
 
 ## 決定事項
 - 2026-12-13: Minecraft 1.20.1 / DeceasedCraft 5.10.16 で確定
@@ -128,3 +136,4 @@
 - 2026-12-13: 実機の起動に約 5 分かかることが判明。Cloud Run の WoL 後タイムアウトと ESP32 テストファームの待ち上限を 10 分に延長
 - 2026-12-13: ESP32 本番ファームウェア（`esp32/agent`）とローカル試験環境（`npm run dev` / `npm run client`）を作成
 - 2026-12-13: `esp32/agent` を実機に書き込み、ローカル API で A1・A4・A6 を確認（A2・A3・A5・A7 は本人実施待ち）
+- 2026-12-13: 本人が GCP にデプロイ（Firestore / Secret Manager / サービスアカウント / Cloud Run）、フェーズ 4 完了。ESP32 を本番 API に向け、通しテスト E1 で起動要求 → WoL 送信を確認

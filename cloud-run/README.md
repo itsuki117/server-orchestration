@@ -57,7 +57,9 @@ stopped --start--> requested --poll(wake)--> waking --host up--> starting --repo
 - ESP32 は 25565 の疎通を報告するので、サーバー MOD からの報告がなくても `running` に遷移します。手動起動したサーバーにも追従します
 - Firestore の無料枠（書き込み 2 万回/日）に収まるよう、変化のないポーリングは 60 秒に 1 回だけ保存します（約 1,500 回/日）
 
-## デプロイ（未実施。実行前に確認する）
+## デプロイ
+
+2026-12-13 に本人の手で実施済み（プロジェクト `home-server-517607`、サービス `home-server-api`）。手順は以下。
 
 GCP プロジェクトでは課金を有効にしておく必要があります。リージョンは `asia-northeast1` を想定しています。
 
@@ -97,3 +99,12 @@ gcloud run deploy home-server-api --source . --region $REGION \
 - `--max-instances 1`: 状態は Firestore のトランザクションで守っているので複数でも壊れないが、コストの上限として 1 に固定
 - Firestore のセキュリティルールは初期状態（クライアント SDK からは全拒否）のままで良い。サーバー SDK は IAM で通る
 - コスト目安: 10 秒間隔のポーリングでも Cloud Run・Firestore ともに無料枠内に収まる見込み
+
+### トラブルシュート
+- **`--source` デプロイのビルドが `storage.objects.get` の権限不足（PERMISSION_DENIED）で失敗する**
+  新しいプロジェクトでは、Cloud Build が Compute Engine のデフォルトサービスアカウントで動き、ソースの読み取り権限がないことがある。`roles/run.builder` を付けてから再デプロイする（2026-12-13 の初回デプロイで発生し、これで解消）:
+  ```bash
+  PROJECT_NUMBER=$(gcloud projects describe $PROJECT_ID --format='value(projectNumber)')
+  gcloud projects add-iam-policy-binding $PROJECT_ID \
+    --member=serviceAccount:$PROJECT_NUMBER-compute@developer.gserviceaccount.com --role=roles/run.builder
+  ```
