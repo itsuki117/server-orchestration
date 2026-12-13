@@ -12,7 +12,7 @@
 | 2 | ESP32 → WoL 送信テスト | ✅ 2026-12-13 実機で起動確認 |
 | 3 | サーバー側: Minecraft 自動起動 (systemd) | ⬜ |
 | 4 | Cloud Run API + Firestore | 🔄 API 実装・テスト済み、デプロイ待ち（要確認） |
-| 5 | ESP32 本番ファームウェア（ポーリング → WoL → 状態報告） | 🔄 実装済み・ビルド確認済み、ローカル API で実機試験待ち |
+| 5 | ESP32 本番ファームウェア（ポーリング → WoL → 状態報告） | 🔄 実機書き込み済み・ローカル API で A1/A4/A6 OK、A2/A3/A5/A7 は本人実施待ち |
 | 6 | Forge MOD（起動リクエスト・状態表示） | 🔄 設計済み（[mod-design.md](mod-design.md)）、実装待ち |
 | 7 | 自動停止（無人時シャットダウン）・状態報告 | ⬜ |
 | 8 | 結合テスト・運用 | ⬜ |
@@ -59,7 +59,9 @@
   - LED で状態表示、BOOT ボタンで直接 WoL（非常用）
 - [x] ビルド確認（ESP32 Arduino core 2.0.9 / 警告なし / フラッシュ 69%）、応答 JSON パーサのホストテスト
 - [x] ローカル試験環境: `npm run dev`（Windows 対応・LAN から接続可）、`npm run client -- start|status|report`
-- [ ] 実機でローカル API に対する試験 A1〜A7
+- [x] 実機書き込み（ローカル PC から PlatformIO、CP210x / COM3。ビルド: RAM 14.4% / フラッシュ 70.6%）
+- [ ] 実機でローカル API に対する試験 A1〜A7 — A1・A4・A6 は OK（2026-12-13）、A2・A3・A5・A7 は未実施（本人が実施。手順は下の「本人が行う試験」）
+- メモ: ローカル API（PC 192.168.11.153:8080）へは最初つながらなかった。Windows ファイアウォールが受信を止めていたため。本人が管理者 PowerShell で規則「server-orchestration dev API (8080)」（プライベート / TCP 8080 / 192.168.11.0/24 から）を追加して解消。試験が終わったら `Remove-NetFirewallRule -DisplayName "server-orchestration dev API (8080)"` で削除できる
 - [ ] Cloud Run デプロイ後、`API_BASE_URL`（https）と `DEVICE_TOKEN` を本番値にして再書き込み
 - [ ] (任意) OTA 更新
 
@@ -96,13 +98,20 @@
 ### ESP32 本番ファームウェア（ローカル API）
 | # | 内容 | 日付 | 結果 | メモ |
 |---|---|---|---|---|
-| A1 | 起動・10 秒ごとのポーリング | | 未実施 | |
-| A2 | 起動要求 → WoL → サーバー起動 → starting | | 未実施 | |
-| A3 | 手動報告で running | | 未実施 | |
-| A4 | API 停止 → バックオフ → 復帰 | | 未実施 | |
-| A5 | Wi-Fi 切断 → 再接続 | | 未実施 | |
-| A6 | トークン誤り → 401 表示 | | 未実施 | |
-| A7 | BOOT ボタンで直接 WoL | | 未実施 | |
+| A1 | 起動・10 秒ごとのポーリング | 2026-12-13 | ✅ OK | `[wifi] connected ip=192.168.11.203` → `[state] ? -> stopped`。API ログに `device poll host=down mc=down -> command=none state=stopped` が 10 秒ごと。`npm run client -- status` で `deviceOnline: true`（試験時、サーバーは停止中で host=down） |
+| A2 | 起動要求 → WoL → サーバー起動 → starting | | 未実施 | サーバーの起動・停止を伴うため本人が実施 |
+| A3 | 手動報告で running | | 未実施 | A2 の後に本人が実施 |
+| A4 | API 停止 → バックオフ → 復帰 | 2026-12-13 | ✅ OK | API を約 2 分停止。`[api] request failed: connection refused` → `failure #1, retry in 20s` → `#2, retry in 40s` → `#3, retry in 60s`。API 再起動後 `[api] recovered after 3 failures`、`deviceOnline: true` に戻った。LED の点滅は目視未確認 |
+| A5 | Wi-Fi 切断 → 再接続 | | 未実施 | ルーターの操作が必要なため本人が実施 |
+| A6 | トークン誤り → 401 表示 | 2026-12-13 | ✅ OK | `DEVICE_TOKEN` を `wrong-token` にして書き込み → `[api] 401 unauthorized: DEVICE_TOKEN が API 側と一致していません`、バックオフ 20s → 40s。確認後 `dev-device` に戻して再書き込みし、接続を確認 |
+| A7 | BOOT ボタンで直接 WoL | | 未実施 | ボタン操作が必要なため本人が実施 |
+
+#### 本人が行う試験（A2・A3・A5・A7）
+準備: PC で `cd cloud-run` → `npm run dev` を起動したままにし、ESP32 をつないで `pio device monitor`（115200）を開く。
+- **A2**: サーバーが停止している状態で、別ターミナルの `cloud-run` で `npm run client -- start`。10 秒以内にモニタに `[wol] sent (api)`、30 秒ごとに再送。約 5 分でサーバーが起動し、`[check] host=up` → `npm run client -- status` が `starting`
+- **A3**: A2 の後に `npm run client -- report running Steve` → `status` が `running`
+- **A5**: ルーターの Wi-Fi を一時的に切る → LED が速く点滅 → 戻すと自動で再接続。5 分以上切れたままなら ESP32 が再起動してから再接続する
+- **A7**: ESP32 の BOOT ボタンを押す → `[wol] sent (button)`（API が止まっていても動く）
 
 ## 決定事項
 - 2026-12-13: Minecraft 1.20.1 / DeceasedCraft 5.10.16 で確定
@@ -118,3 +127,4 @@
 - 2026-12-13: Cloud Run API 実装・テスト（フェーズ 4 デプロイ前まで）、MOD 設計書作成
 - 2026-12-13: 実機の起動に約 5 分かかることが判明。Cloud Run の WoL 後タイムアウトと ESP32 テストファームの待ち上限を 10 分に延長
 - 2026-12-13: ESP32 本番ファームウェア（`esp32/agent`）とローカル試験環境（`npm run dev` / `npm run client`）を作成
+- 2026-12-13: `esp32/agent` を実機に書き込み、ローカル API で A1・A4・A6 を確認（A2・A3・A5・A7 は本人実施待ち）
