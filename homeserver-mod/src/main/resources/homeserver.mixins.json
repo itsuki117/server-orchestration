@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "io.github.itsuki117.homeserver.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "homeserver.refmap.json",
+  "client": [
+    "ConnectScreenMixin",
+    "DisconnectedScreenAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

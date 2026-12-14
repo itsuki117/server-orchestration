@@ -14,8 +14,11 @@ import org.slf4j.Logger;
 /**
  * 自宅サーバー用 MOD。
  * <p>
- * 今は専用サーバー側の働き（Cloud Run への状態報告と、無人時の自動停止）だけを持つ。
- * クライアントやシングルプレイ（内蔵サーバー）では何もしない。
+ * <ul>
+ *   <li>専用サーバー: Cloud Run への状態報告と、無人時の自動停止</li>
+ *   <li>クライアント: 設定した自宅サーバーへの接続に失敗したら、起動を依頼する</li>
+ * </ul>
+ * 同じ jar を両方に入れる。シングルプレイ（内蔵サーバー）では何もしない。
  */
 @Mod(HomeServerMod.MOD_ID)
 public final class HomeServerMod {
@@ -28,6 +31,9 @@ public final class HomeServerMod {
         if (FMLEnvironment.dist == Dist.DEDICATED_SERVER) {
             ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, ServerConfig.SPEC, "homeserver-server.toml");
             MinecraftForge.EVENT_BUS.register(new ServerLifecycle());
+        } else {
+            // クライアント専用クラスはこの分岐の中でだけ読み込む
+            io.github.itsuki117.homeserver.client.ClientSetup.init();
         }
     }
 }

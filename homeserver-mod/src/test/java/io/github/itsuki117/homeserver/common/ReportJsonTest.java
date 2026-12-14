@@ -44,4 +44,11 @@ class ReportJsonTest {
     void rejectsUnknownState() {
         assertThrows(IllegalArgumentException.class, () -> ReportJson.build("sleeping", List.of(), null));
     }
+
+    @Test
+    void startBodyIncludesOnlyValidNames() {
+        assertEquals("{\"player\":\"Steve\"}", ReportJson.startBody("Steve"));
+        assertEquals("{}", ReportJson.startBody("not valid"));
+        assertEquals("{}", ReportJson.startBody(null));
+    }
 }

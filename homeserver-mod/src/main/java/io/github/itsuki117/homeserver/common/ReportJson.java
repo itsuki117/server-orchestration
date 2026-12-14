@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** {@code POST /v1/server/report} の本文を作る。 */
+/** API に送る本文を作る（{@code POST /v1/server/report} と {@code POST /v1/start}）。 */
 public final class ReportJson {
     public static final Set<String> STATES = Set.of("starting", "running", "stopping", "stopped");
 
@@ -33,6 +33,13 @@ public final class ReportJson {
         if (maxPlayers != null && maxPlayers >= 0 && maxPlayers <= 1000) {
             o.addProperty("maxPlayers", maxPlayers);
         }
+        return o.toString();
+    }
+
+    /** {@code POST /v1/start} の本文。名前が API の制限に合わなければ省く */
+    public static String startBody(String player) {
+        JsonObject o = new JsonObject();
+        if (player != null && PLAYER_RE.matcher(player).matches()) o.addProperty("player", player);
         return o.toString();
     }
 

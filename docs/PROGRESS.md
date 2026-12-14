@@ -13,7 +13,7 @@
 | 3 | サーバー側: Minecraft 自動起動 (systemd) | ✅ 2026-12-14 systemd で電源投入から自動起動 |
 | 4 | Cloud Run API + Firestore | ✅ 2026-12-13 デプロイ済み（home-server-517607 / asia-northeast1） |
 | 5 | ESP32 本番ファームウェア（ポーリング → WoL → 状態報告） | 🔄 本番 API に向けて書き込み済み・通しテストで WoL 送信を確認。A3/A5/A7 は未実施 |
-| 6 | Forge MOD（接続を押したら起動・状態報告） | 🔄 サーバー側は導入済み・動作確認済み（2026-12-14）。クライアント側（接続を押したら起動）は未着手 |
+| 6 | Forge MOD（接続を押したら起動・状態報告） | 🔄 サーバー側は導入・確認済み。クライアント側を実装（v0.2.0、2026-12-14）、開発用クライアントで動作確認。本人の PC での試験と友達への配布は本人待ち |
 | 7 | 自動停止（無人時シャットダウン）・状態報告 | ✅ 2026-12-14 実機で無人停止 → 電源オフを確認 |
 | 8 | 結合テスト・運用 | ⬜ |
 
@@ -95,7 +95,15 @@ Ubuntu 24.04（ホスト名 looz117）。
 - [x] Forge MDK 1.20.1（Forge 47.4.0、ForgeGradle 6、Gradle 8.8）でプロジェクト作成 → [homeserver-mod/](../homeserver-mod/README.md)（2026-12-14）
   - ビルドはローカル PC。Java の証明書ストアでは HTTPS に失敗するため（gcloud と同じ症状）、`-Djavax.net.ssl.trustStoreType=Windows-ROOT` を付けて実行（README に記載）
   - `displayTest="IGNORE_ALL_VERSION"`: クライアントに MOD がなくても接続でき、一覧に不一致の印も出ない
-- [ ] クライアント: 接続失敗時に `POST /v1/start` を送り、「サーバーを起動中です。2 分ほどしてからもう一度参加してください」などの案内を出す
+- [x] クライアント: 接続失敗時に `POST /v1/start` を送り、「サーバーを起動中です。2 分ほどしてからもう一度参加してください」などの案内を出す（v0.2.0、2026-12-14）
+  - jar はサーバーと共通の 1 つ（`homeserver-0.2.0.jar`）。クライアント部分はクライアントでだけ読み込む
+  - 接続先は Mixin（`ConnectScreen.startConnecting` の入口）で取る。1.20.1 では `getCurrentServer()` で取れないため
+  - 動くのは「接続を押した」「接続先が `serverAddresses` と一致」「つながらなかった（`disconnect.genericReason`）」がそろったときだけ。一覧の ping・他のサーバー・入れたうえでの切断では何もしない
+  - 合言葉・URL・外部アドレスはクライアントの `config/homeserver-client.toml` で読む（見本だけリポジトリに入れ、本物は gitignore）
+  - 単体テスト 30 件パス（サーバー側 17 件 + 接続先の判定・応答の解釈・非同期 HTTP）
+  - 開発用クライアント（`runClient -PquickPlay=localhost:25599`）で確認: 閉じたポートへの接続失敗 → Mixin が適用され画面差し替え → ローカル API に `POST /v1/start` → `HTTP 202 (STARTING)`、API ログ `start requested by Dev`。一覧の ping で起動しないことは未確認（本人の試験 4）
+- [ ] 本人の PC で試す（手順: [homeserver-mod/README.md](../homeserver-mod/README.md#まず自分のpcで試す本人)）
+- [ ] 友達に jar と設定ファイルを配る
 - [x] サーバー: `POST /v1/server/report`（starting / running / stopping / stopped・プレイヤー一覧、60 秒ごと）を実装（2026-12-14）
   - 専用サーバーでだけ動く（シングルプレイ・クライアントでは何もしない）。報告は専用スレッドで送り、API が落ちていてもサーバーを止めない
   - 確認用コマンド `/homeserver status`
@@ -180,3 +188,4 @@ Ubuntu 24.04（ホスト名 looz117）。
 - 2026-12-14: 本人が Minecraft を systemd ユニット化（socket の FIFO でコマンド送信）、フェーズ 3 完了。MOD 設計に 2026-12-13 の決定（ボタンなし・接続で起動、自動停止 90 分、systemd 経由の停止）を反映
 - 2026-12-14: サーバー側 MOD（`homeserver-mod`: 状態報告・無人 90 分で停止）と systemd の電源断スクリプトを作成。ビルドと単体テスト OK、サーバーへの導入は本人待ち
 - 2026-12-14: 本人がサーバー MOD と systemd の電源断を導入。無人停止 → 電源オフを実機で確認（S1 で見つかった ExecStop によるソケット起動の再起動を `mc-stop` で修正、S2 で 3 秒で電源オフ）。フェーズ 7 完了
+- 2026-12-14: クライアント側 MOD（接続に失敗したら起動依頼）を実装、サーバーと共通の jar v0.2.0。単体テスト 30 件、開発用クライアントでローカル API への起動依頼を確認

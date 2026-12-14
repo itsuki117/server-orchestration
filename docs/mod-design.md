@@ -15,21 +15,28 @@ API の仕様は [cloud-run/README.md](../cloud-run/README.md) を参照。
 ```
 homeserver-mod/
   src/main/java/<pkg>/
-    HomeServerMod.java          @Mod エントリ。専用サーバーでだけ設定とイベントを登録
-    common/ApiClient.java       java.net.http.HttpClient による HTTP（両サイド共通）
-    common/ReportJson.java      報告の本文を Gson（MC 同梱）で作る
+    HomeServerMod.java          @Mod エントリ。専用サーバー / クライアントで別々に登録
+    common/ApiClient.java       java.net.http.HttpClient による HTTP（両サイド共通、同期と非同期）
+    common/ReportJson.java      API に送る本文を Gson（MC 同梱）で作る
+    common/AddressMatcher.java  接続先が設定のアドレスと同じか（MC に依存しない。単体テストあり）
+    common/StartOutcome.java    /v1/start の応答 → 表示の種類（MC に依存しない。単体テストあり）
+    client/ClientSetup.java     クライアントでだけ呼ぶ初期化
     client/ClientConfig.java    ForgeConfigSpec (CLIENT)
     client/ConnectTracker.java  接続を押した先のアドレスを覚える
-    client/ConnectFailureHook.java      接続失敗の画面を差し替えて起動依頼を送る
+    client/ConnectFailureHandler.java   接続失敗の画面を差し替える
+    client/ServerStartScreen.java       起動を依頼して案内を出す画面
+    mixin/ConnectScreenMixin.java       startConnecting の入口で接続先を記録
+    mixin/DisconnectedScreenAccessor.java  接続失敗の画面の reason / parent を読む
     server/ServerConfig.java    ForgeConfigSpec (COMMON 扱いで config/homeserver-server.toml)
     server/ServerLifecycle.java サーバーのイベントを受けて報告・無人判定・停止
     server/StatusReporter.java  状態報告（専用スレッドで順に送る）
     server/IdleTracker.java     無人時間の判定（MC に依存しない。単体テストあり）
 ```
 
-- クライアント専用クラスは `@Mod.EventBusSubscriber(value = Dist.CLIENT)` に分離し、専用サーバーで読み込まれないようにする
+- クライアント専用クラスは `client/` と `mixin/` に分け、`FMLEnvironment.dist` がクライアントのときだけ `ClientSetup.init()` で読み込む。Mixin も `homeserver.mixins.json` の `client` にだけ登録する
+- **jar は 1 つ**（v0.2.0〜）。サーバーと友達の両方に同じ jar を入れる。理由: 配るファイルが 1 つで済み、版のずれが起きない。どちらの働きをするかは実行環境で決まり、互いのコードは読み込まれない
 - `mods.toml` の `displayTest` は `IGNORE_ALL_VERSION`。MOD を入れていないクライアントでも接続でき、サーバー一覧に不一致の印も出ない（2026-12-14 の実装で `MATCH_VERSION` から変更。クライアント側がまだなく、友人が入れていなくても遊べるように）
-- サーバー側の実装は [homeserver-mod/](../homeserver-mod/README.md)（2026-12-14）。クライアント側は未実装
+- 実装は [homeserver-mod/](../homeserver-mod/README.md)。サーバー側 v0.1.0（2026-12-14 導入済み）、クライアント側 v0.2.0（2026-12-14）
 
 ## クライアント側
 
@@ -37,22 +44,26 @@ homeserver-mod/
 - **マルチプレイ画面には何も追加しない**（ボタンも状態表示も置かない）
 - サーバー一覧の ping（一覧を開いたときの応答確認）では何もしない。勝手に起動しないため
 - 流れ:
-  1. プレイヤーが一覧から接続を押す（`ConnectScreen` が開く）。このときの接続先アドレスを覚えておく
-  2. 接続に失敗して `DisconnectedScreen` が開いたら（`ScreenEvent.Opening`）、覚えたアドレスが設定 `serverAddresses` のどれかと一致するか確かめる。一致しなければ何もしない（他のサーバーには影響しない）
+  1. プレイヤーが一覧から接続を押す。`ConnectScreen.startConnecting`（Mixin で入口にフック）に渡る `ServerAddress` のホストとポートを覚えておく。一覧の ping はここを通らない。直接接続も同じ入口を通る
+  2. 接続に失敗して `DisconnectedScreen` が開いたら（`ScreenEvent.Opening`）、次の 2 つを確かめる。どちらかが違えば何もしない（元の画面のまま）
+     - 失敗の理由が `disconnect.genericReason`（接続拒否・タイムアウトなど、つながらなかった）であること。サーバーに入れたうえで蹴られた場合（MOD 不一致・ホワイトリストなど）は別の理由になるので、元の理由を隠さない
+     - 覚えたアドレスが設定 `serverAddresses` のどれかと一致すること（ホスト名の大文字小文字は区別しない、ポート省略は 25565）。他のサーバーには影響しない
+  - ログインに成功したら覚えたアドレスは消す（ゲーム中の切断では起動依頼しない）。覚えてから 5 分を過ぎたものも使わない
   3. 一致したら `POST /v1/start {player: <自分の名前>}` を非同期で送り、画面を「起動中」の案内に差し替える
 - 案内画面の文言（応答の `state` で出し分ける）:
   - `202` 受付、または `409 already_requested / already_waking / already_starting`: 「サーバーを起動中です。2 分ほどしてからもう一度参加してください」
   - `409 already_running`: 「サーバーは起動済みのはずです。少し待ってからもう一度参加してください」（MC だけ落ちている場合など）
   - `409 already_stopping`: 「サーバーは停止処理中です。停止が終わってから、もう一度参加すると起動します」
-  - `deviceOnline == false`: 「起動装置（ESP32）がオフラインのため起動できません」
+  - 起動を待つ状態（stopped / requested / waking）で `deviceOnline == false`: 「起動装置がオフラインのため、サーバーを起動できません」
+  - `401`: 「合言葉が違うため起動できませんでした」
   - API に接続できない: 「起動サーバーに接続できませんでした」
   - `lastError` があれば添えて表示する（例: 「前回の起動に失敗しました（wake_timeout）」）
 - 案内画面には「一覧に戻る」ボタンだけ置く（元の `DisconnectedScreen` と同じ戻り先）
-- 実装時に確かめること: 1.20.1 で接続先アドレスを取る方法（`ConnectScreen.startConnecting` に渡る `ServerAddress` / `ServerData`。`Minecraft#getCurrentServer()` で取れるか）、接続拒否とタイムアウトの両方で `DisconnectedScreen` になるか
+- 調べた結果（2026-12-14、1.20.1 のクラスを javap で確認）: `startConnecting` は `setCurrentServer` を呼ばないので `Minecraft#getCurrentServer()` では取れない。そのため Mixin を使う。接続スレッドの失敗はすべて `DisconnectedScreen(parent, connectFailedTitle, translatable("disconnect.genericReason", ...))` になる
 
 ### HTTP
 - `HttpClient.sendAsync` で送り、結果は `Minecraft.getInstance().execute(...)` でメインスレッドに戻して画面を更新する
-- タイムアウト 5 秒。失敗しても例外を UI スレッドに投げず、上の「接続できない」表示にする
+- タイムアウト 10 秒（Cloud Run のコールドスタートを見込む）。失敗しても例外を UI スレッドに投げず、上の「接続できない」表示にする
 - ポーリングはしない（起動依頼は接続失敗 1 回につき 1 回だけ）
 
 ### 設定 `config/homeserver-client.toml`

@@ -1,0 +1,10 @@
+# 友達のクライアントの config/homeserver-client.toml に置く見本。
+# 値を入れた本物はリポジトリに入れないこと（合言葉と外部アドレスを含むため）。
+
+[homeServer]
+	# Cloud Run の URL
+	apiBaseUrl = "https://home-server-api-xxxx.a.run.app"
+	# 共有の合言葉（Secret Manager の CLIENT_SECRET）
+	clientSecret = ""
+	# サーバー一覧に登録したアドレスと同じ書き方で。LAN 内用と外部用の両方を並べる
+	serverAddresses = ["192.168.11.5", "<外部のアドレス>:<外部ポート>"]

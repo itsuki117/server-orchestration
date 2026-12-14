@@ -75,4 +75,25 @@ class ApiClientTest {
     void stripsTrailingSlashes() {
         assertEquals("https://x.run.app", ApiClient.stripTrailingSlash("https://x.run.app//"));
     }
+
+    @Test
+    void asyncPostReturnsStatusAndBody() throws Exception {
+        status = 409;
+        ApiClient.Response r = new ApiClient(base(), "secret", Duration.ofSeconds(2))
+                .postJsonAsync("/v1/start", "{\"player\":\"Steve\"}")
+                .get(5, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(409, r.status());
+        assertEquals("{\"state\":\"running\"}", r.body());
+        assertEquals("POST /v1/start", path.get());
+        assertEquals("Bearer secret", auth.get());
+        assertEquals("{\"player\":\"Steve\"}", body.get());
+    }
+
+    @Test
+    void asyncConnectionFailureCompletesExceptionally() {
+        int port = stub.getAddress().getPort();
+        stub.stop(0);
+        var f = new ApiClient("http://127.0.0.1:" + port, "t", Duration.ofSeconds(2)).postJsonAsync("/v1/start", "{}");
+        assertThrows(java.util.concurrent.ExecutionException.class, () -> f.get(5, java.util.concurrent.TimeUnit.SECONDS));
+    }
 }
