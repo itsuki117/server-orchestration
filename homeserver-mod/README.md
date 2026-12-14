@@ -52,7 +52,10 @@ Minecraft 1.20.1 / Forge 47.x 用の MOD です。設計は [docs/mod-design.md]
 
 **サーバー一覧での見え方**（v0.3.0〜）：自宅サーバーが止まっていても、オンラインに見せます。
 - 一覧の ping 自体は、いつもどおり送られます。起動の依頼はしません。
-- ping が「接続できません」で失敗した項目だけを、描く直前に書き換えます。
+- 描く直前に、ping の結果を待っている間（ping 中）から覚えた見た目を出しておきます（v0.3.1〜）。
+  - 電源が切れたサーバーへの ping は、拒否されずにタイムアウトまで待たされます。失敗を待ってから出すと遅いためです。
+  - 本物の応答が来たら、そちらに任せます（動いているサーバーは本物の人数などに置き換わります）。
+  - 「接続できません」で失敗したら、覚えた見た目のままにします。
 - 書き換える内容（既定）：
   - **MOTD・バージョン・最大人数・Forge の MOD 情報**：最後に本物の ping が通ったときのものを覚えておき（`config/homeserver-serverlist-cache.json`）、それを出します。
   - **人数**：いつも「0/最大人数」にします。
@@ -105,14 +108,14 @@ $env:GRADLE_OPTS = "-Djavax.net.ssl.trustStoreType=Windows-ROOT"
 
 ```powershell
 cd "C:\Users\Itsuk\Documents\Code file\server_orchestration"
-scp homeserver-mod\build\libs\homeserver-0.3.0.jar server\systemd\mc-auto-poweroff server\systemd\mc-stop server\systemd\minecraft.service.d\auto-poweroff.conf homeserver-mod\config\homeserver-server.example.toml <ユーザー名>@192.168.11.5:/tmp/
+scp homeserver-mod\build\libs\homeserver-0.3.1.jar server\systemd\mc-auto-poweroff server\systemd\mc-stop server\systemd\minecraft.service.d\auto-poweroff.conf homeserver-mod\config\homeserver-server.example.toml <ユーザー名>@192.168.11.5:/tmp/
 ```
 
 ### 2. 置く（サーバーの SSH）
 
 ```bash
 # MOD
-sudo install -o minecraft -g minecraft -m 644 /tmp/homeserver-0.3.0.jar /home/minecraft/deceasedcraft/mods/
+sudo install -o minecraft -g minecraft -m 644 /tmp/homeserver-0.3.1.jar /home/minecraft/deceasedcraft/mods/
 # 電源断スクリプト（root 用）と systemd の追加設定
 sudo install -o root -g root -m 755 /tmp/mc-auto-poweroff /tmp/mc-stop /usr/local/bin/
 sudo sed -i 's/\r$//' /usr/local/bin/mc-auto-poweroff /usr/local/bin/mc-stop
@@ -193,7 +196,7 @@ sudo systemctl daemon-reload && sudo systemctl restart minecraft
 
 ### まず自分のPCで試す（本人）
 
-1. 自分の DeceasedCraft のインスタンス（GDLauncher）の `mods` フォルダに `homeserver-0.3.0.jar` を入れます。
+1. 自分の DeceasedCraft のインスタンス（GDLauncher）の `mods` フォルダに `homeserver-0.3.1.jar` を入れます。
    - GDLauncher でインスタンスを右クリックし、「フォルダを開く」で開けます。
    - jar はこのPCの `C:\Users\Itsuk\Documents\Code file\server_orchestration\homeserver-mod\build\libs\` にあります。
 2. 同じインスタンスの `config` フォルダに `homeserver-client.toml` を作ります。
@@ -230,7 +233,7 @@ sudo systemctl daemon-reload && sudo systemctl restart minecraft
 
 | ファイル | 置き場所（インスタンスのフォルダ内） |
 |---|---|
-| `homeserver-0.3.0.jar` | `mods/` |
+| `homeserver-0.3.1.jar` | `mods/` |
 | 値を入れた `homeserver-client.toml` | `config/` |
 
 - 設定ファイルには合言葉と外部アドレスが入っています。

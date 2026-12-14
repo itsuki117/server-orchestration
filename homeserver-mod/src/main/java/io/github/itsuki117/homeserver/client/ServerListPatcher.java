@@ -25,7 +25,10 @@ import static io.github.itsuki117.homeserver.HomeServerMod.LOG;
 /**
  * サーバー一覧で、自宅サーバーが止まっていても（ping に失敗しても）オンラインに見せる。
  * <ul>
- *   <li>本物の ping が通ったときの MOTD・バージョン・最大人数・ping 値を覚えておき、失敗したらそれを出す</li>
+ *   <li>本物の ping が通ったときの MOTD・バージョン・最大人数・ping 値を覚えておく</li>
+ *   <li>ping の結果を待っている間（ping 中）からそれを出しておく。止まっているサーバーへの ping は
+ *       タイムアウトまで待たされるので、失敗してから出すと遅いため</li>
+ *   <li>本物の応答が来たらそれに任せ、失敗（接続できません）ならそのまま覚えた見た目を出す</li>
  *   <li>覚えたものがなければ、バニラの既定（MOTD「A Minecraft Server」、0/20 人、ping 30ms）</li>
  *   <li>人数はいつも 0 人として出す</li>
  *   <li>ping そのものは何も変えない（起動も依頼しない）。一覧を描く直前に、失敗の表示を書き換えるだけ</li>
@@ -38,8 +41,11 @@ public final class ServerListPatcher {
 
     private final ServerListCache cache =
             ServerListCache.load(FMLPaths.CONFIGDIR.get().resolve("homeserver-serverlist-cache.json"));
-    /** こちらで書き換えた ServerData（覚え直さないように） */
-    private final Map<ServerData, Boolean> faked = new WeakHashMap<>();
+    /** ping 中を表す ServerData.ping の値（バニラ） */
+    private static final long PINGING = -2;
+
+    /** こちらで書き換えた ServerData と、そのとき入れた MOTD。本物の応答は MOTD を新しく作るので、同じものかで見分ける */
+    private final Map<ServerData, Component> faked = new WeakHashMap<>();
 
     @SubscribeEvent
     public void onRender(ScreenEvent.Render.Pre event) {
@@ -51,12 +57,19 @@ public final class ServerListPatcher {
             ServerData d = list.get(i);
             AddressMatcher.HostPort hp = AddressMatcher.parse(d.ip);
             if (hp == null || !AddressMatcher.matches(hp.host(), hp.port(), addresses)) continue;
+            if (!d.pinged) continue; // まだ ping を始めていない（ping・motd は初期値）
             String key = ServerListCache.key(hp);
-            if (d.ping >= 0 && !faked.containsKey(d)) {
-                remember(key, d);
+            boolean ours = d.motd != null && faked.get(d) == d.motd;
+            if (d.ping == PINGING && !ours) {
+                // ping 中: 結果を待たずに、覚えた見た目を出しておく
+                faked.put(d, fake(d, cache.get(key)));
             } else if (d.ping == -1 && isCannotConnect(d.motd)) {
-                fake(d, cache.get(key));
-                faked.put(d, Boolean.TRUE);
+                // 接続できなかった: 覚えた見た目に戻す
+                faked.put(d, fake(d, cache.get(key)));
+            } else if (d.ping >= 0 && !ours && d.motd != null) {
+                // 本物の応答: 覚えておく
+                faked.remove(d);
+                remember(key, d);
             }
         }
     }
@@ -79,7 +92,8 @@ public final class ServerListPatcher {
         }
     }
 
-    private static void fake(ServerData d, ServerListCache.Entry e) {
+    /** 書き換えて、入れた MOTD を返す */
+    private static Component fake(ServerData d, ServerListCache.Entry e) {
         int max = e != null && e.maxPlayers() > 0 ? e.maxPlayers() : DEFAULT_MAX_PLAYERS;
         Component motd = e != null ? parse(e.motdJson()) : null;
         Component version = e != null ? parse(e.versionJson()) : null;
@@ -94,6 +108,7 @@ public final class ServerListPatcher {
             ServerListCache.Forge f = e.forge();
             d.forgeData = new ExtendedServerListData(f.type(), f.compatible(), f.mods(), f.extraReason(), f.truncated());
         }
+        return d.motd;
     }
 
     private static Component parse(String json) {

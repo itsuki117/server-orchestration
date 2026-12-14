@@ -49,7 +49,7 @@ homeserver-mod/
 - 下の「案内画面の文言」は v0.2.0 のもの。v0.3.0 の画面は README の「クライアント側」を参照
 
 ### サーバー一覧での見え方（v0.3.0）
-- ping が `multiplayer.status.cannot_connect` で失敗した自宅サーバーの項目だけ、描画直前（`ScreenEvent.Render.Pre`）に `ServerData` を書き換える
+- 自宅サーバーの項目を、描画直前（`ScreenEvent.Render.Pre`）に `ServerData` を書き換える。v0.3.0 は ping が `multiplayer.status.cannot_connect` で失敗してから書き換えていたが、電源が切れたホストへの ping はタイムアウト待ちで遅いため、v0.3.1 から ping 中（`ping == -2`）にも書き換える。本物の応答は `motd` を新しく作るので、こちらが入れた `motd` と同じ物かどうかで見分け、本物なら任せて覚え直す。まだ ping を始めていない項目（`pinged == false`）は触らない
 - 本物の ping が通ったときの MOTD・バージョン・プロトコル・最大人数・ping 値・Forge 情報を `config/homeserver-serverlist-cache.json` に覚えておき、それを出す。人数は 0。覚えたものがなければバニラの既定（「A Minecraft Server」・0/20・30ms）
 - 名前解決の失敗は書き換えない
 
