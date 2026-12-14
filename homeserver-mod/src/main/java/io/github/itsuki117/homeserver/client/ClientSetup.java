@@ -12,5 +12,6 @@ public final class ClientSetup {
     public static void init() {
         ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, ClientConfig.SPEC, "homeserver-client.toml");
         MinecraftForge.EVENT_BUS.register(new ConnectFailureHandler());
+        MinecraftForge.EVENT_BUS.register(new ServerListPatcher());
     }
 }

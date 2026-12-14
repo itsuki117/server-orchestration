@@ -41,6 +41,17 @@ public final class ApiClient {
                 .thenApply(r -> new Response(r.statusCode(), r.body()));
     }
 
+    /** 非同期の GET */
+    public CompletableFuture<Response> getAsync(String path) {
+        HttpRequest req = HttpRequest.newBuilder(URI.create(baseUrl + path))
+                .timeout(timeout)
+                .header("Authorization", "Bearer " + token)
+                .GET()
+                .build();
+        return http.sendAsync(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+                .thenApply(r -> new Response(r.statusCode(), r.body()));
+    }
+
     private HttpRequest request(String path, String json) {
         return HttpRequest.newBuilder(URI.create(baseUrl + path))
                 .timeout(timeout)

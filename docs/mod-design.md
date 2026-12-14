@@ -19,12 +19,15 @@ homeserver-mod/
     common/ApiClient.java       java.net.http.HttpClient による HTTP（両サイド共通、同期と非同期）
     common/ReportJson.java      API に送る本文を Gson（MC 同梱）で作る
     common/AddressMatcher.java  接続先が設定のアドレスと同じか（MC に依存しない。単体テストあり）
-    common/StartOutcome.java    /v1/start の応答 → 表示の種類（MC に依存しない。単体テストあり）
     client/ClientSetup.java     クライアントでだけ呼ぶ初期化
     client/ClientConfig.java    ForgeConfigSpec (CLIENT)
     client/ConnectTracker.java  接続を押した先のアドレスを覚える
     client/ConnectFailureHandler.java   接続失敗の画面を差し替える
-    client/ServerStartScreen.java       起動を依頼して案内を出す画面
+    client/ServerStartScreen.java       起動待ちの画面（段階表示・ping・「参加する」）
+    client/ServerListPatcher.java       止まっている自宅サーバーを一覧でオンラインに見せる
+    common/ApiStatus.java       /v1/status・/v1/start の応答の読み取り
+    common/WaitPhase.java       起動待ちの段階の決め方（MC に依存しない。単体テストあり）
+    common/ServerListCache.java 一覧の見た目を覚えるファイル
     mixin/ConnectScreenMixin.java       startConnecting の入口で接続先を記録
     mixin/DisconnectedScreenAccessor.java  接続失敗の画面の reason / parent を読む
     server/ServerConfig.java    ForgeConfigSpec (COMMON 扱いで config/homeserver-server.toml)
@@ -36,9 +39,24 @@ homeserver-mod/
 - クライアント専用クラスは `client/` と `mixin/` に分け、`FMLEnvironment.dist` がクライアントのときだけ `ClientSetup.init()` で読み込む。Mixin も `homeserver.mixins.json` の `client` にだけ登録する
 - **jar は 1 つ**（v0.2.0〜）。サーバーと友達の両方に同じ jar を入れる。理由: 配るファイルが 1 つで済み、版のずれが起きない。どちらの働きをするかは実行環境で決まり、互いのコードは読み込まれない
 - `mods.toml` の `displayTest` は `IGNORE_ALL_VERSION`。MOD を入れていないクライアントでも接続でき、サーバー一覧に不一致の印も出ない（2026-12-14 の実装で `MATCH_VERSION` から変更。クライアント側がまだなく、友人が入れていなくても遊べるように）
-- 実装は [homeserver-mod/](../homeserver-mod/README.md)。サーバー側 v0.1.0（2026-12-14 導入済み）、クライアント側 v0.2.0（2026-12-14）
+- 実装は [homeserver-mod/](../homeserver-mod/README.md)。サーバー側 v0.1.0（2026-12-14 導入済み）、クライアント側 v0.2.0 → v0.3.0（2026-12-14、見た目の変更）
 
 ## クライアント側
+
+### 2026-12-14 の本人の要望（v0.2.0 を試したあと）で変えたこと（v0.3.0）
+- サーバー一覧では、止まっていてもオンラインに見せる（一覧の ping で起動しない方針はそのまま）
+- 接続失敗の画面は「サーバーを起動しています」という読み込み中の見た目にし、「サーバー一覧に戻る」の上に「参加する」を置く。実際に入れるようになるまでは押せない
+- 下の「案内画面の文言」は v0.2.0 のもの。v0.3.0 の画面は README の「クライアント側」を参照
+
+### サーバー一覧での見え方（v0.3.0）
+- ping が `multiplayer.status.cannot_connect` で失敗した自宅サーバーの項目だけ、描画直前（`ScreenEvent.Render.Pre`）に `ServerData` を書き換える
+- 本物の ping が通ったときの MOTD・バージョン・プロトコル・最大人数・ping 値・Forge 情報を `config/homeserver-serverlist-cache.json` に覚えておき、それを出す。人数は 0。覚えたものがなければバニラの既定（「A Minecraft Server」・0/20・30ms）
+- 名前解決の失敗は書き換えない
+
+### 起動待ちの画面（v0.3.0）
+- 開いたときに `POST /v1/start`。5 秒ごとに `GET /v1/status` で段階（requested / waking / starting / running / stopping）を出す。stopped（lastError なし）に戻ったら依頼し直す（前回の停止処理中だった場合）
+- 「参加する」は 5 秒ごとの本物の ping が通ったら押せるようにする。API の running は ESP32 が 25565 の開放を見た時点で立つが、Forge はワールド読み込みの前にポートを開くため、早すぎる。status ping は読み込み後にしか応答しない
+- ping は描画スレッドとは別のスレッドで送る（接続待ちで止まらないように）
 
 ### 起動の合図（接続を押したら起動）
 - **マルチプレイ画面には何も追加しない**（ボタンも状態表示も置かない）

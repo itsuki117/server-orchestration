@@ -30,20 +30,36 @@ Minecraft 1.20.1 / Forge 47.x 用の MOD です。設計は [docs/mod-design.md]
 - 接続そのものに失敗した（接続拒否・タイムアウトなど）
   - サーバーに入れたうえで切断された場合（MOD の不一致、ホワイトリストなど）は、元の画面のままです。
 
-このとき、接続失敗の画面を「自宅サーバー」の画面に差し替えます。合言葉付きで `POST /v1/start` を送り、結果に合わせて次のように案内します。
+このとき、接続失敗の画面を「サーバーを起動しています」の画面に差し替えます（v0.3.0〜）。
+- 開いたときに、合言葉付きで `POST /v1/start` を送ります。
+- 読み込み中の印（`O o o`）と、経過時間（目安2分）を出します。
+- 5秒ごとに `GET /v1/status` を見て、段階を出します。
+  - 電源が入るのを待っています
+  - 電源を入れています
+  - ワールドを読み込んでいます
+  - まもなく参加できます
+- 前回の停止処理の途中だった場合は、止まるのを待ってから、もう一度起動を依頼します。
+- ボタンは上から「参加する」と「サーバー一覧に戻る」の2つです。
+  - 「参加する」は、最初は押せません。
+  - 5秒ごとにサーバーへ本物の ping（サーバー一覧と同じもの）を送ります。通ったら押せるようになり、音が鳴ります。
+  - 押すと、そのまま接続します。
+- 参加できるかどうかを ping で決めている理由：API の `running` は、ESP32 が 25565 番が開いたのを見た時点で立ちます。ところが Forge のサーバーは、ワールドを読み込む前にポートを開きます。ping は読み込みが終わるまで応答しないので、本当に入れる時点が分かります。この方法は、友達のPCからの経路（外部ポート）で確かめられる点でも確実です。
+- 黄色の注意を出す場合：
+  - ESP32 がオフライン
+  - 合言葉が違う
+  - API に届かない（このときも ping は続けるので、サーバーが動けば入れます）
+  - 起動に失敗した（`lastError`）ときは、題名が「サーバーを起動できませんでした」に変わります。
 
-| API の状態 | 表示 |
-|---|---|
-| 起動を受け付けた / 起動の途中 | サーバーを起動中です。2分ほどしてからもう一度参加してください |
-| すでに動いている | サーバーは起動済みのはずです。少し待ってからもう一度参加してください… |
-| 停止処理中 | サーバーは停止処理中です。1分ほどして停止が終わってから、もう一度参加すると起動します |
-| ESP32 がオフライン | 起動装置がオフラインのため、サーバーを起動できません… |
-| 合言葉が違う（401） | 合言葉が違うため起動できませんでした… |
-| API に届かない | 起動の受付（API）に接続できませんでした… |
-
-- 前回の起動に失敗していれば（`lastError`）、その理由も黄色で出します。
-- 元の接続エラーは灰色で出します。
-- 「サーバー一覧に戻る」ボタンで一覧に戻ります。
+**サーバー一覧での見え方**（v0.3.0〜）：自宅サーバーが止まっていても、オンラインに見せます。
+- 一覧の ping 自体は、いつもどおり送られます。起動の依頼はしません。
+- ping が「接続できません」で失敗した項目だけを、描く直前に書き換えます。
+- 書き換える内容（既定）：
+  - **MOTD・バージョン・最大人数・Forge の MOD 情報**：最後に本物の ping が通ったときのものを覚えておき（`config/homeserver-serverlist-cache.json`）、それを出します。
+  - **人数**：いつも「0/最大人数」にします。
+  - **ping の値**：最後に通ったときの値を出し、アンテナの本数もそれに合わせます。
+  - **覚えたものがないとき**（一度も本物の ping が通っていないとき）：バニラの既定にします。MOTD「A Minecraft Server」、0/20人、30ms です。
+  - **アイコン**：Minecraft が `servers.dat` に保存しているものがそのまま出ます。
+- 名前の解決に失敗した場合（アドレスの打ち間違いなど）は、書き換えません。
 - 文言は日本語と英語です（`assets/homeserver/lang/`）。
 - **設定ファイル**: `config/homeserver-client.toml`（見本は [config/homeserver-client.example.toml](config/homeserver-client.example.toml)）
   - `apiBaseUrl`: Cloud Run の URL
@@ -70,16 +86,16 @@ $env:GRADLE_OPTS = "-Djavax.net.ssl.trustStoreType=Windows-ROOT"
 ```
 
 - できるもの: `build/libs/homeserver-<version>.jar`（reobf 済み。そのまま `mods/` に入れられます）
-- テスト: `.\gradlew.bat test`（30件）。Minecraft 本体は起動しません。
+- テスト: `.\gradlew.bat test`（36件）。Minecraft 本体は起動しません。
   - サーバー側: 無人判定、報告の JSON、HTTP、報告キュー
-  - クライアント側: 接続先の判定、`/v1/start` の応答から表示の種類を決める処理、非同期の HTTP
+  - クライアント側: 接続先の判定、API の応答の読み取り、起動待ちの段階の決め方、一覧の見た目の保存、非同期の HTTP
 - 試験用クライアント: `.\gradlew.bat runClient -PquickPlay=localhost:25599`
   - 起動するとすぐ、閉じたポートに接続して失敗し、起動依頼が送られます。
   - その前に、設定 `run/config/homeserver-client.toml` を用意し、ローカル API（`cloud-run` で `npm run dev`）を起動しておきます。
 
 ## サーバーへの入れ方
 
-2026-12-14 に v0.1.0 を導入済みです。v0.2.0 ではクライアント側を足しただけで、サーバー側の動きは変わっていません。サーバーの jar を入れ替えるかどうかは任意です（入れ替える場合は、古い jar を消してから新しい jar を置き、MC を再起動します）。
+2026-12-14 に v0.1.0 を導入済みです。v0.2.0 と v0.3.0 ではクライアント側を足しただけで、サーバー側の動きは変わっていません。サーバーの jar を入れ替えるかどうかは任意です（入れ替える場合は、古い jar を消してから新しい jar を置き、MC を再起動します）。
 
 以下は本人が行います。サーバーは 192.168.11.5、MC のフォルダは `/home/minecraft/deceasedcraft` です。
 
@@ -89,14 +105,14 @@ $env:GRADLE_OPTS = "-Djavax.net.ssl.trustStoreType=Windows-ROOT"
 
 ```powershell
 cd "C:\Users\Itsuk\Documents\Code file\server_orchestration"
-scp homeserver-mod\build\libs\homeserver-0.2.0.jar server\systemd\mc-auto-poweroff server\systemd\mc-stop server\systemd\minecraft.service.d\auto-poweroff.conf homeserver-mod\config\homeserver-server.example.toml <ユーザー名>@192.168.11.5:/tmp/
+scp homeserver-mod\build\libs\homeserver-0.3.0.jar server\systemd\mc-auto-poweroff server\systemd\mc-stop server\systemd\minecraft.service.d\auto-poweroff.conf homeserver-mod\config\homeserver-server.example.toml <ユーザー名>@192.168.11.5:/tmp/
 ```
 
 ### 2. 置く（サーバーの SSH）
 
 ```bash
 # MOD
-sudo install -o minecraft -g minecraft -m 644 /tmp/homeserver-0.2.0.jar /home/minecraft/deceasedcraft/mods/
+sudo install -o minecraft -g minecraft -m 644 /tmp/homeserver-0.3.0.jar /home/minecraft/deceasedcraft/mods/
 # 電源断スクリプト（root 用）と systemd の追加設定
 sudo install -o root -g root -m 755 /tmp/mc-auto-poweroff /tmp/mc-stop /usr/local/bin/
 sudo sed -i 's/\r$//' /usr/local/bin/mc-auto-poweroff /usr/local/bin/mc-stop
@@ -177,7 +193,7 @@ sudo systemctl daemon-reload && sudo systemctl restart minecraft
 
 ### まず自分のPCで試す（本人）
 
-1. 自分の DeceasedCraft のインスタンス（GDLauncher）の `mods` フォルダに `homeserver-0.2.0.jar` を入れます。
+1. 自分の DeceasedCraft のインスタンス（GDLauncher）の `mods` フォルダに `homeserver-0.3.0.jar` を入れます。
    - GDLauncher でインスタンスを右クリックし、「フォルダを開く」で開けます。
    - jar はこのPCの `C:\Users\Itsuk\Documents\Code file\server_orchestration\homeserver-mod\build\libs\` にあります。
 2. 同じインスタンスの `config` フォルダに `homeserver-client.toml` を作ります。
@@ -187,10 +203,11 @@ sudo systemctl daemon-reload && sudo systemctl restart minecraft
      - `serverAddresses`：サーバー一覧に登録してあるアドレスと同じ書き方
    - 一度ゲームを起動すると、このファイルは空の値で自動的に作られます。それを書き換えても構いません。
 3. 試験 1（止まっているときに起動する）
-   - サーバーが止まっている状態で、ゲームのサーバー一覧から自宅サーバーに「接続」します。
-   - しばらく（最大30秒ほど）すると「自宅サーバー」の画面に変わり、「サーバーを起動中です…」と出れば成功です。
+   - サーバーが止まっている状態で、サーバー一覧を開きます。自宅サーバーが、赤い「接続できません」ではなくオンライン（0人）に見えることを確かめます。
+     - 一度も本物の ping が通っていない場合は、MOTD が「A Minecraft Server」になります。
+   - 自宅サーバーに「接続」します。しばらく（最大30秒ほど）すると「サーバーを起動しています」の画面に変わり、段階と経過時間が出ます。
    - ESP32 のログに `[wol] sent (api)` が出て、サーバーの電源が入ります。
-   - 2分ほどして、もう一度接続すると入れます。
+   - 2分ほどで「参加する」が押せるようになり、音が鳴ります。押すと入れます。
 4. 試験 2（動いているときは邪魔しない）
    - サーバーが動いているときに接続して、普通に入れることを確かめます。
 5. 試験 3（ほかのサーバーには何もしない）
@@ -202,8 +219,9 @@ sudo systemctl daemon-reload && sudo systemctl restart minecraft
 うまくいかないときは、インスタンスの `logs/latest.log` で `[homeserver]` を検索します。
 - 次の行が出ていれば、起動依頼までは動いています。
   - `could not reach the home server; asking it to start`
-  - `start request -> HTTP 202 (STARTING)`
-- 何も出ないときは、`serverAddresses` がサーバー一覧のアドレスと一致していません。
+  - `start request -> HTTP 202`
+  - `the home server answers a ping; ready to join`（参加できるようになったとき）
+- 何も出ないときは、`serverAddresses` がサーバー一覧のアドレスと一致していません。一覧でオンラインに見えないときも、原因は同じです。
 - `apiBaseUrl or clientSecret is empty` と出るときは、設定ファイルが読めていません。
 
 ### 友達に配る
@@ -212,7 +230,7 @@ sudo systemctl daemon-reload && sudo systemctl restart minecraft
 
 | ファイル | 置き場所（インスタンスのフォルダ内） |
 |---|---|
-| `homeserver-0.2.0.jar` | `mods/` |
+| `homeserver-0.3.0.jar` | `mods/` |
 | 値を入れた `homeserver-client.toml` | `config/` |
 
 - 設定ファイルには合言葉と外部アドレスが入っています。
@@ -220,4 +238,4 @@ sudo systemctl daemon-reload && sudo systemctl restart minecraft
   - 公開の場所やリポジトリには置かないでください。
 - 合言葉が漏れたときにできるのは「起動の依頼」と「状態の閲覧」だけです。誰もいなければ90分で止まります。
   - 漏れたと分かったら、Secret Manager の `CLIENT_SECRET` を新しい値にして Cloud Run を再デプロイし、友達の設定ファイルを配り直します。
-- MOD を入れていない友達も、これまでどおり接続できます。サーバーが止まっているときに自分では起動できないだけです。
+- MOD を入れていない友達も、これまでどおり接続できます。サーバーが止まっているときに自分では起動できないだけです。その友達のサーバー一覧では、止まっているあいだは「接続できません」と出ます。

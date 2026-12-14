@@ -96,4 +96,15 @@ class ApiClientTest {
         var f = new ApiClient("http://127.0.0.1:" + port, "t", Duration.ofSeconds(2)).postJsonAsync("/v1/start", "{}");
         assertThrows(java.util.concurrent.ExecutionException.class, () -> f.get(5, java.util.concurrent.TimeUnit.SECONDS));
     }
+
+    @Test
+    void asyncGetSendsTokenWithoutBody() throws Exception {
+        ApiClient.Response r = new ApiClient(base(), "secret", Duration.ofSeconds(2))
+                .getAsync("/v1/status")
+                .get(5, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(200, r.status());
+        assertEquals("GET /v1/status", path.get());
+        assertEquals("Bearer secret", auth.get());
+        assertEquals("", body.get());
+    }
 }

@@ -17,6 +17,6 @@ public abstract class ConnectScreenMixin {
     @Inject(method = "startConnecting", at = @At("HEAD"))
     private static void homeserver$rememberTarget(Screen parent, Minecraft minecraft, ServerAddress address,
                                                   ServerData data, boolean quickPlay, CallbackInfo ci) {
-        ConnectTracker.remember(address.getHost(), address.getPort());
+        ConnectTracker.remember(address.getHost(), address.getPort(), data);
     }
 }

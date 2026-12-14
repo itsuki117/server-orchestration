@@ -12,7 +12,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import static io.github.itsuki117.homeserver.HomeServerMod.LOG;
 
 /**
- * 「接続」を押して失敗したときだけ、接続失敗の画面を起動依頼の画面に差し替える。
+ * 「接続」を押して失敗したときだけ、接続失敗の画面を起動待ちの画面に差し替える。
  * <ul>
  *   <li>サーバー一覧の ping（一覧を開いたときの応答確認）では何もしない</li>
  *   <li>接続先が設定 {@code serverAddresses} のどれかと一致するときだけ</li>
@@ -48,7 +48,7 @@ public final class ConnectFailureHandler {
             return;
         }
         LOG.info("[homeserver] could not reach the home server; asking it to start");
-        event.setNewScreen(new ServerStartScreen(acc.homeserver$getParent(), reason, baseUrl, secret));
+        event.setNewScreen(new ServerStartScreen(acc.homeserver$getParent(), target, reason, baseUrl, secret));
     }
 
     /** 接続そのものに失敗した（拒否・タイムアウトなど）ときの理由か */
