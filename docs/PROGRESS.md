@@ -1,6 +1,6 @@
 # 進捗管理
 
-最終更新: 2026-12-13
+最終更新: 2026-12-14
 
 凡例: ✅ 完了 / 🔄 進行中 / ⬜ 未着手 / ⏸ 保留
 
@@ -10,10 +10,10 @@
 |---|---|---|
 | 1 | サーバー側 WoL 設定 | ✅ |
 | 2 | ESP32 → WoL 送信テスト | ✅ 2026-12-13 実機で起動確認 |
-| 3 | サーバー側: Minecraft 自動起動 (systemd) | 🔄 サーバー移設・手動起動・外部公開まで完了（2026-12-13）。systemd 化は未実施 |
+| 3 | サーバー側: Minecraft 自動起動 (systemd) | ✅ 2026-12-14 systemd で電源投入から自動起動 |
 | 4 | Cloud Run API + Firestore | ✅ 2026-12-13 デプロイ済み（home-server-517607 / asia-northeast1） |
 | 5 | ESP32 本番ファームウェア（ポーリング → WoL → 状態報告） | 🔄 本番 API に向けて書き込み済み・通しテストで WoL 送信を確認。A3/A5/A7 は未実施 |
-| 6 | Forge MOD（起動リクエスト・状態表示） | 🔄 設計済み（[mod-design.md](mod-design.md)）、実装待ち |
+| 6 | Forge MOD（接続を押したら起動・状態報告） | 🔄 設計済み（[mod-design.md](mod-design.md)、2026-12-14 に決定事項を反映）、実装待ち |
 | 7 | 自動停止（無人時シャットダウン）・状態報告 | ⬜ |
 | 8 | 結合テスト・運用 | ⬜ |
 
@@ -40,7 +40,7 @@ Ubuntu 24.04（ホスト名 looz117）。
 - 実施したテストは下の「テスト記録」のとおり。T1〜T3・T5・T6 は未実施（手順: [esp32-wol-test.md](esp32-wol-test.md)）
 - メモ: 最初の Wi-Fi タイムアウトは、`secrets.h` 編集後に再書き込みしていなかったのが原因。再書き込みで解消
 
-### 3. Minecraft 自動起動 🔄
+### 3. Minecraft 自動起動 ✅
 - [x] DeceasedCraft サーバーをサーバー機へ移設（2026-12-13、本人）
   - メイン PC の GDLauncher のサーバーフォルダを tar + scp で `/home/minecraft/deceasedcraft` へ（所有者 `minecraft`、Forge 47.4.0、Java 21、ワールド込み）
   - `user_jvm_args.txt` を `-Xms2G -Xmx5G` に変更（サーバーの RAM が 7.5GB のため。元は 8G）
@@ -48,7 +48,11 @@ Ubuntu 24.04（ホスト名 looz117）。
 - [x] ufw で 25565/tcp を許可。LAN 内から接続 OK（本人）
 - [x] 外部公開: ルーター（TP-Link）で外部の別ポート → 192.168.11.5:25565 を転送。ESP32 / Cloud Run が 25565 を見るので `server-port` は 25565 のまま。友人全員が外から接続できた（本人）
   - 1 人が registry 同期エラーで弾かれたが、クライアント再起動で解消。原因は不明
-- [ ] Forge サーバーを systemd ユニット化（起動時に自動起動、`Restart=on-failure`。docker を待たずに並行して起動する）— 次の作業
+- [x] Forge サーバーを systemd ユニット化（2026-12-14、本人作業・本人報告）
+  - `/etc/systemd/system/minecraft.socket`: `ListenFIFO=/run/minecraft.stdin`（所有者 `minecraft`、`0660`、`RemoveOnStop`）
+  - `/etc/systemd/system/minecraft.service`: `User=minecraft`、`WorkingDirectory=/home/minecraft/deceasedcraft`、`ExecStart` は `run.sh nogui`、`StandardInput=socket`、ログは journal。`ExecStop` で FIFO に `stop` を送り、`MAINPID` が終わるまで待つ。`TimeoutStopSec=180`、`Restart=on-failure`、`RestartSec=15`。enable 済み。docker は待たずに並行して起動する
+  - コマンド送信: `echo "say X" | sudo tee /run/minecraft.stdin`、ログ: `journalctl -u minecraft`
+  - 確認（本人）: コマンド送信 OK、`stop` でチャンクを保存してから正常終了、OS 再起動後に MC が自動で起動して接続できた
 - [ ] 起動完了判定の方法を決める（25565 の疎通 or ログ監視）
 - [ ] 静的 IP / DHCP 予約の確認（192.168.11.5 固定）
 
@@ -66,7 +70,7 @@ Ubuntu 24.04（ホスト名 looz117）。
 - [x] Cloud Run `home-server-api`（asia-northeast1）へデプロイ（2026-12-13、本人）
   - 初回は Cloud Build が使う Compute Engine のデフォルトサービスアカウントに `storage.objects.get` がなく失敗。`roles/run.builder` を付けて再デプロイで成功（[README のデプロイ節](../cloud-run/README.md#デプロイ)に追記）
   - 確認: `GET /v1/status`（合言葉あり）OK、`GET /v1/device/poll` が `command: none` / `state: stopped`（本人）。鍵なしの `/v1/status` は 401（ローカル PC から確認）
-- [ ] 既知の制約: MC 自動起動（フェーズ 3）が未作成のため、起動要求後は `starting` のまま 15 分で `start_timeout` になる見込み
+- [x] ~~既知の制約: MC 自動起動が未作成のため `starting` のまま `start_timeout` になる見込み~~ → フェーズ 3 完了で解消の見込み（通しテストで `running` までの確認は未実施）
 
 ### 5. ESP32 本番ファームウェア 🔄
 - [x] ファームウェア作成（`esp32/agent/`）— 仕様と試験手順: [esp32-agent.md](esp32-agent.md)
@@ -86,14 +90,15 @@ Ubuntu 24.04（ホスト名 looz117）。
 ### 6. Forge MOD ⬜
 - [x] MC / modpack バージョン決定: Minecraft 1.20.1 / DeceasedCraft 5.10.16
 - 構成: MOD はクライアントとサーバーの両方に入れる。MOD → Cloud Run の認証は共有の合言葉（[決定事項](#決定事項)）
-- [x] 設計（[mod-design.md](mod-design.md)）: クライアント UI / ポーリング、サーバー状態報告、無人自動停止、設定項目
+- [x] 設計（[mod-design.md](mod-design.md)）: クライアントの起動の合図、サーバー状態報告、無人自動停止、設定項目
+- [x] 2026-12-13 の本人の決定を設計に反映（2026-12-14）: ボタンは置かず、一覧から接続を押してサーバーが応答しないときだけ起動依頼を送る（一覧の ping では起動しない）。無人時の自動停止は 90 分。停止は systemd 経由（MC 停止後に poweroff）
 - [ ] Forge MDK 1.20.1 でプロジェクト作成（ビルドは手元 PC。作業環境から Forge maven に接続不可）
-- [ ] クライアント: マルチプレイ画面に起動ボタン・状態表示 → `POST /v1/start`, `GET /v1/status`
+- [ ] クライアント: 接続失敗時に `POST /v1/start` を送り、「サーバーを起動中です。2 分ほどしてからもう一度参加してください」などの案内を出す
 - [ ] サーバー: `POST /v1/server/report`（starting / running / stopping / stopped・プレイヤー一覧）
 - [ ] DeceasedCraft 5.10.16 の modpack に追加して動作確認
 
 ### 7. 自動停止 ⬜
-- [ ] サーバー MOD: 無人 15 分で予告 → フラグファイル作成 → `server.halt`
+- [ ] サーバー MOD: 無人 90 分で予告 → フラグファイル作成 → `server.halt`
 - [ ] systemd `ExecStopPost=+/usr/local/bin/mc-auto-poweroff` でフラグがあれば `poweroff`
 - [ ] 検討: MC だけ手動停止された状態で起動リクエストが来たときの扱い（mod-design.md「既知の制約」）
 
@@ -140,6 +145,8 @@ Ubuntu 24.04（ホスト名 looz117）。
 - 2026-12-13: Minecraft 1.20.1 / DeceasedCraft 5.10.16 で確定
 - 2026-12-13: MOD はクライアントとサーバーの両方に入れる
 - 2026-12-13: MOD → Cloud Run の認証は共有の合言葉（共有シークレット）
+- 2026-12-13: クライアントに起動ボタンは置かない。一覧から接続を押してサーバーが応答しないときに起動する（一覧の ping では起動しない）
+- 2026-12-13: 無人時の自動停止は約 1 時間半（90 分）
 
 ## 未決事項
 [architecture.md の未決事項](architecture.md#未決事項) を参照。
@@ -153,3 +160,4 @@ Ubuntu 24.04（ホスト名 looz117）。
 - 2026-12-13: `esp32/agent` を実機に書き込み、ローカル API で A1・A4・A6 を確認（A2・A3・A5・A7 は本人実施待ち）
 - 2026-12-13: 本人が GCP にデプロイ（Firestore / Secret Manager / サービスアカウント / Cloud Run）、フェーズ 4 完了。ESP32 を本番 API に向け、通しテスト E1 で起動要求 → WoL 送信を確認
 - 2026-12-13: 本人がサーバーの起動を高速化（故障 SSD の取り外し、OS を新 SSD へ移行、fstab の修正）。DeceasedCraft サーバーを移設し、手動起動・LAN / 外部からの接続を確認。systemd 化は未実施
+- 2026-12-14: 本人が Minecraft を systemd ユニット化（socket の FIFO でコマンド送信）、フェーズ 3 完了。MOD 設計に 2026-12-13 の決定（ボタンなし・接続で起動、自動停止 90 分、systemd 経由の停止）を反映
