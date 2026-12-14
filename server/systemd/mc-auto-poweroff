@@ -1,0 +1,12 @@
+#!/bin/sh
+# minecraft.service の ExecStopPost（root）から呼ばれる。
+# MOD が無人で MC を止めたとき（フラグファイルがあるとき）だけ、OS の電源を切る。
+# /stop や systemctl stop minecraft で止めたときはフラグがないので何もしない。
+FLAG=/home/minecraft/deceasedcraft/auto-poweroff.flag
+
+[ -e "$FLAG" ] || exit 0
+rm -f "$FLAG"   # 次の起動で誤って電源を切らないよう、先に消す
+
+echo "mc-auto-poweroff: idle stop by the MOD (service result: ${SERVICE_RESULT:-unknown}); powering off"
+# このユニットの停止処理の途中なので、待たずに電源断を予約する
+exec systemctl poweroff --no-block

@@ -1,0 +1,13 @@
+# サーバーの /home/minecraft/deceasedcraft/config/homeserver-server.toml に置く見本。
+# serverToken はサーバー上のファイルにだけ書き、リポジトリやチャットには書かないこと。
+
+[api]
+	apiBaseUrl = "https://home-server-api-xxxx.a.run.app"
+	serverToken = ""
+	reportIntervalSeconds = 60
+
+[idleShutdown]
+	idleShutdownMinutes = 90
+	bootGraceMinutes = 15
+	autoPoweroff = true
+	poweroffFlagPath = "auto-poweroff.flag"

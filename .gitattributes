@@ -1,0 +1,5 @@
+# サーバー（Linux）にそのまま置くファイルは LF で保つ
+server/** text eol=lf
+homeserver-mod/gradlew text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf

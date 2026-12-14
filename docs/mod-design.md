@@ -15,19 +15,21 @@ API の仕様は [cloud-run/README.md](../cloud-run/README.md) を参照。
 ```
 homeserver-mod/
   src/main/java/<pkg>/
-    HomeServerMod.java          @Mod エントリ。設定登録
-    common/ApiClient.java       java.net.http.HttpClient による非同期 HTTP（両サイド共通）
-    common/Json.java            Gson（MC 同梱）で入出力
+    HomeServerMod.java          @Mod エントリ。専用サーバーでだけ設定とイベントを登録
+    common/ApiClient.java       java.net.http.HttpClient による HTTP（両サイド共通）
+    common/ReportJson.java      報告の本文を Gson（MC 同梱）で作る
     client/ClientConfig.java    ForgeConfigSpec (CLIENT)
     client/ConnectTracker.java  接続を押した先のアドレスを覚える
     client/ConnectFailureHook.java      接続失敗の画面を差し替えて起動依頼を送る
-    server/ServerConfig.java    ForgeConfigSpec (SERVER → config/ に置く COMMON 扱い)
-    server/StatusReporter.java  状態報告
-    server/IdleShutdown.java    無人自動停止
+    server/ServerConfig.java    ForgeConfigSpec (COMMON 扱いで config/homeserver-server.toml)
+    server/ServerLifecycle.java サーバーのイベントを受けて報告・無人判定・停止
+    server/StatusReporter.java  状態報告（専用スレッドで順に送る）
+    server/IdleTracker.java     無人時間の判定（MC に依存しない。単体テストあり）
 ```
 
 - クライアント専用クラスは `@Mod.EventBusSubscriber(value = Dist.CLIENT)` に分離し、専用サーバーで読み込まれないようにする
-- `mods.toml` の `displayTest` は `MATCH_VERSION`（両方に入れる前提）
+- `mods.toml` の `displayTest` は `IGNORE_ALL_VERSION`。MOD を入れていないクライアントでも接続でき、サーバー一覧に不一致の印も出ない（2026-12-14 の実装で `MATCH_VERSION` から変更。クライアント側がまだなく、友人が入れていなくても遊べるように）
+- サーバー側の実装は [homeserver-mod/](../homeserver-mod/README.md)（2026-12-14）。クライアント側は未実装
 
 ## クライアント側
 
@@ -77,8 +79,8 @@ homeserver-mod/
 ### 無人自動停止
 - 起動直後の猶予 `bootGraceMinutes`（既定 15 分）が過ぎた後、プレイヤー 0 人が `idleShutdownMinutes`（既定 90 分）続いたら停止する
 - 停止手順:
-  1. チャットとログに予告を出す（残り 1 分）。ここで誰かが入ったらキャンセルする
-  2. `autoPoweroff = true` なら、フラグファイル `/run/minecraft/auto-poweroff` を作る
+  1. ログに予告を出す（残り 1 分）。ここで誰かが入ったらキャンセルする（無人なのでチャットには出さない）
+  2. `autoPoweroff = true` なら、フラグファイル `auto-poweroff.flag`（サーバーのフォルダ）を作る。`/run` の下は MC のユーザーが書けないため、サーバーのフォルダに置く
   3. `server.halt(false)` で通常停止する（ワールドは保存される）
 - **OS の電源断は MOD では行わない。** MC を root で動かさないため、systemd に任せる:
   `minecraft.service` に `ExecStopPost=+/usr/local/bin/mc-auto-poweroff` を足し、フラグがあれば `systemctl poweroff` する（フェーズ 7 で実装）
@@ -86,6 +88,8 @@ homeserver-mod/
   - 実装時に確かめること: MC が自分で終了したときも `ExecStop`（FIFO に `stop` を書いて `MAINPID` の終了を待つ）が動くため、それが待たされずにすぐ終わること。`mc-auto-poweroff` はフラグを消してから電源を切ること（次の起動で誤って電源を切らないため。`/run` は再起動で消えるが念のため）
 
 ### 設定 `config/homeserver-server.toml`
+`apiBaseUrl` / `serverToken` / `reportIntervalSeconds` は `[api]` の下、残りは `[idleShutdown]` の下に置く（見本: [homeserver-server.example.toml](../homeserver-mod/config/homeserver-server.example.toml)）。確認用に `/homeserver status`（OP レベル 3 / コンソール）がある。
+
 | キー | 既定 | 説明 |
 |---|---|---|
 | `apiBaseUrl` | | Cloud Run の URL |
@@ -94,7 +98,7 @@ homeserver-mod/
 | `idleShutdownMinutes` | 90 | 無人のまま停止するまでの時間（0 で無効） |
 | `bootGraceMinutes` | 15 | 起動直後に自動停止しない時間 |
 | `autoPoweroff` | true | 自動停止後に OS も電源断するか |
-| `poweroffFlagPath` | `/run/minecraft/auto-poweroff` | systemd と共有するフラグファイル |
+| `poweroffFlagPath` | `auto-poweroff.flag` | systemd と共有するフラグファイル（相対パスはサーバーのフォルダから） |
 
 ## セキュリティ上の前提
 - `clientSecret` は modpack に入れて配るので漏れうる。漏れても可能なのは「起動リクエスト」と「状態の閲覧」だけ。最悪のケースは勝手に起動されることだが、無人なら自動停止（90 分）で落ちる

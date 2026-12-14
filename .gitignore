@@ -5,3 +5,5 @@
 esp32/**/include/secrets.h
 .env
 *.key.json
+# MOD の実際の設定（serverToken を含む）。見本は homeserver-mod/config/*.example.toml
+homeserver-mod/config/homeserver-server.toml

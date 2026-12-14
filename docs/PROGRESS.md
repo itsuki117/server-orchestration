@@ -13,8 +13,8 @@
 | 3 | サーバー側: Minecraft 自動起動 (systemd) | ✅ 2026-12-14 systemd で電源投入から自動起動 |
 | 4 | Cloud Run API + Firestore | ✅ 2026-12-13 デプロイ済み（home-server-517607 / asia-northeast1） |
 | 5 | ESP32 本番ファームウェア（ポーリング → WoL → 状態報告） | 🔄 本番 API に向けて書き込み済み・通しテストで WoL 送信を確認。A3/A5/A7 は未実施 |
-| 6 | Forge MOD（接続を押したら起動・状態報告） | 🔄 設計済み（[mod-design.md](mod-design.md)、2026-12-14 に決定事項を反映）、実装待ち |
-| 7 | 自動停止（無人時シャットダウン）・状態報告 | ⬜ |
+| 6 | Forge MOD（接続を押したら起動・状態報告） | 🔄 サーバー側を実装・ビルド済み（2026-12-14、サーバーへの導入は本人待ち）。クライアント側は未着手 |
+| 7 | 自動停止（無人時シャットダウン）・状態報告 | 🔄 MOD と systemd 側のファイルを用意（2026-12-14）。サーバーへの導入と実機試験は本人待ち |
 | 8 | 結合テスト・運用 | ⬜ |
 
 ## フェーズ詳細
@@ -87,19 +87,26 @@ Ubuntu 24.04（ホスト名 looz117）。
 - [x] Cloud Run デプロイ後、`API_BASE_URL`（https の Cloud Run URL）と `DEVICE_TOKEN` を本番値にして再書き込み（2026-12-13、本人）。起動時に `[state] ? -> stopped`
 - [ ] (任意) OTA 更新
 
-### 6. Forge MOD ⬜
+### 6. Forge MOD 🔄
 - [x] MC / modpack バージョン決定: Minecraft 1.20.1 / DeceasedCraft 5.10.16
 - 構成: MOD はクライアントとサーバーの両方に入れる。MOD → Cloud Run の認証は共有の合言葉（[決定事項](#決定事項)）
 - [x] 設計（[mod-design.md](mod-design.md)）: クライアントの起動の合図、サーバー状態報告、無人自動停止、設定項目
 - [x] 2026-12-13 の本人の決定を設計に反映（2026-12-14）: ボタンは置かず、一覧から接続を押してサーバーが応答しないときだけ起動依頼を送る（一覧の ping では起動しない）。無人時の自動停止は 90 分。停止は systemd 経由（MC 停止後に poweroff）
-- [ ] Forge MDK 1.20.1 でプロジェクト作成（ビルドは手元 PC。作業環境から Forge maven に接続不可）
+- [x] Forge MDK 1.20.1（Forge 47.4.0、ForgeGradle 6、Gradle 8.8）でプロジェクト作成 → [homeserver-mod/](../homeserver-mod/README.md)（2026-12-14）
+  - ビルドはローカル PC。Java の証明書ストアでは HTTPS に失敗するため（gcloud と同じ症状）、`-Djavax.net.ssl.trustStoreType=Windows-ROOT` を付けて実行（README に記載）
+  - `displayTest="IGNORE_ALL_VERSION"`: クライアントに MOD がなくても接続でき、一覧に不一致の印も出ない
 - [ ] クライアント: 接続失敗時に `POST /v1/start` を送り、「サーバーを起動中です。2 分ほどしてからもう一度参加してください」などの案内を出す
-- [ ] サーバー: `POST /v1/server/report`（starting / running / stopping / stopped・プレイヤー一覧）
+- [x] サーバー: `POST /v1/server/report`（starting / running / stopping / stopped・プレイヤー一覧、60 秒ごと）を実装（2026-12-14）
+  - 専用サーバーでだけ動く（シングルプレイ・クライアントでは何もしない）。報告は専用スレッドで送り、API が落ちていてもサーバーを止めない
+  - 確認用コマンド `/homeserver status`
+  - ビルド OK（`homeserver-0.1.0.jar`、reobf 済み、Java 17）。単体テスト 17 件パス（無人判定 / 報告 JSON / HTTP / 報告キュー）。実際の Forge サーバーでの読み込みは未確認
+- [ ] サーバーへの導入と確認（本人。手順は [homeserver-mod/README.md](../homeserver-mod/README.md#サーバーへの入れ方)）
 - [ ] DeceasedCraft 5.10.16 の modpack に追加して動作確認
 
-### 7. 自動停止 ⬜
-- [ ] サーバー MOD: 無人 90 分で予告 → フラグファイル作成 → `server.halt`
-- [ ] systemd `ExecStopPost=+/usr/local/bin/mc-auto-poweroff` でフラグがあれば `poweroff`
+### 7. 自動停止 🔄
+- [x] サーバー MOD: 無人 90 分（起動後 15 分は止めない）でログに予告 → 1 分後にフラグファイル `auto-poweroff.flag`（サーバーのフォルダ）作成 → `server.halt(false)`（`/stop` と同じ通常停止）（2026-12-14 実装）
+- [x] systemd 側のファイルを用意: [server/systemd/](../server/systemd/) の `mc-auto-poweroff`（フラグがあれば消してから `systemctl poweroff --no-block`）と drop-in `minecraft.service.d/auto-poweroff.conf`（`ExecStartPre` で古いフラグを消す、`ExecStopPost=+` で上のスクリプト）
+- [ ] サーバーへの導入と、短い設定（2 分）での自動停止 → 電源断の実機試験（本人）
 - [ ] 検討: MC だけ手動停止された状態で起動リクエストが来たときの扱い（mod-design.md「既知の制約」）
 
 ### 8. 結合テスト ⬜
@@ -161,3 +168,4 @@ Ubuntu 24.04（ホスト名 looz117）。
 - 2026-12-13: 本人が GCP にデプロイ（Firestore / Secret Manager / サービスアカウント / Cloud Run）、フェーズ 4 完了。ESP32 を本番 API に向け、通しテスト E1 で起動要求 → WoL 送信を確認
 - 2026-12-13: 本人がサーバーの起動を高速化（故障 SSD の取り外し、OS を新 SSD へ移行、fstab の修正）。DeceasedCraft サーバーを移設し、手動起動・LAN / 外部からの接続を確認。systemd 化は未実施
 - 2026-12-14: 本人が Minecraft を systemd ユニット化（socket の FIFO でコマンド送信）、フェーズ 3 完了。MOD 設計に 2026-12-13 の決定（ボタンなし・接続で起動、自動停止 90 分、systemd 経由の停止）を反映
+- 2026-12-14: サーバー側 MOD（`homeserver-mod`: 状態報告・無人 90 分で停止）と systemd の電源断スクリプトを作成。ビルドと単体テスト OK、サーバーへの導入は本人待ち
