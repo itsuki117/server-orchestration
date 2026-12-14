@@ -85,7 +85,7 @@ homeserver-mod/
 - **OS の電源断は MOD では行わない。** MC を root で動かさないため、systemd に任せる:
   `minecraft.service` に `ExecStopPost=+/usr/local/bin/mc-auto-poweroff` を足し、フラグがあれば `systemctl poweroff` する（フェーズ 7 で実装）
   - MC が自分で正常終了（終了コード 0）すると、`Restart=on-failure` なので再起動はされない
-  - 実装時に確かめること: MC が自分で終了したときも `ExecStop`（FIFO に `stop` を書いて `MAINPID` の終了を待つ）が動くため、それが待たされずにすぐ終わること。`mc-auto-poweroff` はフラグを消してから電源を切ること（次の起動で誤って電源を切らないため。`/run` は再起動で消えるが念のため）
+  - MC が自分で終了したときも systemd は `ExecStop` を実行する。元の `ExecStop` は止まった MC の FIFO に `stop` を書き、ソケット起動で MC が再起動していた（2026-12-14 実機）。`ExecStop=/usr/local/bin/mc-stop`（MC が動いているときだけ `stop` を送る。[server/systemd/mc-stop](../server/systemd/mc-stop)）で解消。`mc-auto-poweroff` はフラグを消してから電源を切る
 
 ### 設定 `config/homeserver-server.toml`
 `apiBaseUrl` / `serverToken` / `reportIntervalSeconds` は `[api]` の下、残りは `[idleShutdown]` の下に置く（見本: [homeserver-server.example.toml](../homeserver-mod/config/homeserver-server.example.toml)）。確認用に `/homeserver status`（OP レベル 3 / コンソール）がある。

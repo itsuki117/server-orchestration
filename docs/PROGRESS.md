@@ -13,8 +13,8 @@
 | 3 | サーバー側: Minecraft 自動起動 (systemd) | ✅ 2026-12-14 systemd で電源投入から自動起動 |
 | 4 | Cloud Run API + Firestore | ✅ 2026-12-13 デプロイ済み（home-server-517607 / asia-northeast1） |
 | 5 | ESP32 本番ファームウェア（ポーリング → WoL → 状態報告） | 🔄 本番 API に向けて書き込み済み・通しテストで WoL 送信を確認。A3/A5/A7 は未実施 |
-| 6 | Forge MOD（接続を押したら起動・状態報告） | 🔄 サーバー側を実装・ビルド済み（2026-12-14、サーバーへの導入は本人待ち）。クライアント側は未着手 |
-| 7 | 自動停止（無人時シャットダウン）・状態報告 | 🔄 MOD と systemd 側のファイルを用意（2026-12-14）。サーバーへの導入と実機試験は本人待ち |
+| 6 | Forge MOD（接続を押したら起動・状態報告） | 🔄 サーバー側は導入済み・動作確認済み（2026-12-14）。クライアント側（接続を押したら起動）は未着手 |
+| 7 | 自動停止（無人時シャットダウン）・状態報告 | ✅ 2026-12-14 実機で無人停止 → 電源オフを確認 |
 | 8 | 結合テスト・運用 | ⬜ |
 
 ## フェーズ詳細
@@ -100,13 +100,16 @@ Ubuntu 24.04（ホスト名 looz117）。
   - 専用サーバーでだけ動く（シングルプレイ・クライアントでは何もしない）。報告は専用スレッドで送り、API が落ちていてもサーバーを止めない
   - 確認用コマンド `/homeserver status`
   - ビルド OK（`homeserver-0.1.0.jar`、reobf 済み、Java 17）。単体テスト 17 件パス（無人判定 / 報告 JSON / HTTP / 報告キュー）。実際の Forge サーバーでの読み込みは未確認
-- [ ] サーバーへの導入と確認（本人。手順は [homeserver-mod/README.md](../homeserver-mod/README.md#サーバーへの入れ方)）
+- [x] サーバーへの導入（2026-12-14、本人。[README の手順](../homeserver-mod/README.md#サーバーへの入れ方) 1〜4 のとおり jar・`mc-auto-poweroff`・drop-in・`config/homeserver-server.toml`（URL とトークン）を配置）。journal に `[homeserver] reports=on idleShutdown=...` が出た（本人報告）
 - [ ] DeceasedCraft 5.10.16 の modpack に追加して動作確認
 
-### 7. 自動停止 🔄
+### 7. 自動停止 ✅
 - [x] サーバー MOD: 無人 90 分（起動後 15 分は止めない）でログに予告 → 1 分後にフラグファイル `auto-poweroff.flag`（サーバーのフォルダ）作成 → `server.halt(false)`（`/stop` と同じ通常停止）（2026-12-14 実装）
 - [x] systemd 側のファイルを用意: [server/systemd/](../server/systemd/) の `mc-auto-poweroff`（フラグがあれば消してから `systemctl poweroff --no-block`）と drop-in `minecraft.service.d/auto-poweroff.conf`（`ExecStartPre` で古いフラグを消す、`ExecStopPost=+` で上のスクリプト）
-- [ ] サーバーへの導入と、短い設定（2 分）での自動停止 → 電源断の実機試験（本人）
+- [x] 実機試験（2026-12-14、本人。`idleShutdownMinutes = 2` / `bootGraceMinutes = 0`）— 下の表の S1・S2
+- [x] 問題の修正: 元の `ExecStop` は MC の状態にかかわらず FIFO に `stop` を書いていたため、MOD が MC を止めた後に `minecraft.socket` のソケット起動で MC が再起動していた。[server/systemd/mc-stop](../server/systemd/mc-stop)（MC が動いているときだけ `stop` を送って終了を待つ）を `/usr/local/bin/mc-stop` に置き、`minecraft.service` を `ExecStop=/usr/local/bin/mc-stop` に変更（本人）
+- [ ] 設定を `idleShutdownMinutes = 90` / `bootGraceMinutes = 15` に戻したことの確認（戻すコマンドは案内済み、本人の確認待ち）
+- 注意: MC が止まっているときに `/run/minecraft.stdin` へ書くと MC が起動する（ソケット起動）
 - [ ] 検討: MC だけ手動停止された状態で起動リクエストが来たときの扱い（mod-design.md「既知の制約」）
 
 ### 8. 結合テスト ⬜
@@ -148,6 +151,13 @@ Ubuntu 24.04（ホスト名 looz117）。
 |---|---|---|---|---|
 | E1 | サーバー停止状態で PC から `POST /v1/start` → ESP32 が WoL → サーバー起動 | 2026-12-13 | ✅ WoL 送信まで確認 / 起動は本人報告 | ESP32 ログ（本人提供）: `[5] [state] ? -> stopped` → `[215] [state] stopped -> waking` → `[wol] sent (api): 6/6 packets ok` が 215, 245, 275, 305, 345, 375 秒（約 30 秒ごとの再送。345 秒の回だけ 40 秒間隔）。サーバーの起動は本人報告。17:21 JST 時点でローカル PC から 192.168.11.5 に ping 応答あり・SSH（22）と 25565 はまだ閉。`starting` / `running` への遷移は未確認 |
 
+### サーバー MOD・自動停止（実機）
+| # | 内容 | 日付 | 結果 | メモ（本人報告） |
+|---|---|---|---|---|
+| S0 | MOD 導入・設定の読み込み | 2026-12-14 | ✅ OK | journal に `[homeserver] reports=on idleShutdown=...` |
+| S1 | 無人 2 分 → 自動停止 → 電源オフ（元の ExecStop） | 2026-12-14 | ⚠ 電源オフまで約 5 分 | 21:56:38 `mc-auto-poweroff ... powering off` → 21:58:23 MC が再起動（ExecStop の `stop` 書き込みでソケット起動）→ シャットダウン処理で停止 |
+| S2 | 同上（`ExecStop=/usr/local/bin/mc-stop` に修正後） | 2026-12-14 | ✅ OK | 22:38:52 MC 停止 → 22:38:55 電源オフ（3 秒）。MC の再起動なし |
+
 ## 決定事項
 - 2026-12-13: Minecraft 1.20.1 / DeceasedCraft 5.10.16 で確定
 - 2026-12-13: MOD はクライアントとサーバーの両方に入れる
@@ -169,3 +179,4 @@ Ubuntu 24.04（ホスト名 looz117）。
 - 2026-12-13: 本人がサーバーの起動を高速化（故障 SSD の取り外し、OS を新 SSD へ移行、fstab の修正）。DeceasedCraft サーバーを移設し、手動起動・LAN / 外部からの接続を確認。systemd 化は未実施
 - 2026-12-14: 本人が Minecraft を systemd ユニット化（socket の FIFO でコマンド送信）、フェーズ 3 完了。MOD 設計に 2026-12-13 の決定（ボタンなし・接続で起動、自動停止 90 分、systemd 経由の停止）を反映
 - 2026-12-14: サーバー側 MOD（`homeserver-mod`: 状態報告・無人 90 分で停止）と systemd の電源断スクリプトを作成。ビルドと単体テスト OK、サーバーへの導入は本人待ち
+- 2026-12-14: 本人がサーバー MOD と systemd の電源断を導入。無人停止 → 電源オフを実機で確認（S1 で見つかった ExecStop によるソケット起動の再起動を `mc-stop` で修正、S2 で 3 秒で電源オフ）。フェーズ 7 完了
